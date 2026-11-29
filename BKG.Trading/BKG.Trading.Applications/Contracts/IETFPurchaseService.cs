@@ -1,4 +1,6 @@
-﻿namespace BKG.Trading.Applications.Contracts
+﻿using BKG.Trading.Domain.Entity;
+
+namespace BKG.Trading.Applications.Contracts
 {
     public interface IETFPurchaseService
     {

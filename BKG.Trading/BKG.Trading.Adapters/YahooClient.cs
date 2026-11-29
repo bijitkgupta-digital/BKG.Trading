@@ -1,4 +1,5 @@
 ﻿using BKG.Trading.Domain.Contract;
+using BKG.Trading.Domain.Entity;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
@@ -7,22 +8,23 @@ namespace BKG.Trading.Adapters
     public class YahooClient : ILTPProvider
     {
         private readonly HttpClient _httpClient;
-        private readonly ILogger<YahooClient>? _logger;
+        private readonly TradingSettings _settings;
+        private readonly ILogger<YahooClient> _logger;
 
-        public YahooClient(HttpClient httpClient, ILogger<YahooClient>? logger = null)
+        public YahooClient(HttpClient httpClient, TradingSettings settings, ILogger<YahooClient> logger)
         {
             _httpClient = httpClient;
+            _settings = settings;
             _logger = logger;
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
         }
         public async Task<decimal> FetchLTPAsync(string symbol)
         {
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0");
-
-            string yahooSymbol = $"{symbol}.NS";
+            string yahooSymbol = $"{symbol}{_settings.YahooExchangeSuffix}";
 
             string url =
-                $"https://query1.finance.yahoo.com/v8/finance/chart/{yahooSymbol}" +
-                "?interval=1m&range=1d";
+                $"{_settings.YahooChartEndpoint.TrimEnd('/')}/{Uri.EscapeDataString(yahooSymbol)}" +
+                $"?interval={Uri.EscapeDataString(_settings.YahooInterval)}&range={Uri.EscapeDataString(_settings.YahooRange)}";
 
             string json = await _httpClient.GetStringAsync(url);
 

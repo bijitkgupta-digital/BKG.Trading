@@ -1,4 +1,4 @@
-﻿using BKG.Trading.Domain.Entities;
+﻿using BKG.Trading.Domain.Entity;
 
 namespace BKG.Trading.Domain.Contract;
 

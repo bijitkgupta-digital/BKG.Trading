@@ -1,29 +1,34 @@
 ﻿using BKG.Trading.Domain.Contract;
+using BKG.Trading.Domain.Entity;
 using KiteConnect;
 using Microsoft.Extensions.Logging;
 using System.Globalization;
-using TradingConstants = BKG.Trading.Domain.Constants.TradingConstants;
 
 namespace BKG.Trading.Adapters;
 
 public sealed class KiteConnectClient : IBroker
 {
     private const string TokenFileName = "kite_access_token.txt";
-    private static readonly TimeSpan DefaultOrderCompletionTimeout = TradingConstants.Broker.DefaultOrderCompletionTimeout;
-    private static readonly TimeSpan DefaultOrderStatusPollInterval = TradingConstants.Broker.DefaultOrderStatusPollInterval;
+    private static string TokenFilePath => Path.Combine(AppContext.BaseDirectory, TokenFileName);
 
     private readonly Kite _kite;
+    private readonly TradingSettings _settings;
     private readonly string _apiKey;
     private readonly string _apiSecret;
     private readonly ILogger<KiteConnectClient>? _logger;
 
-    private KiteConnectClient(string apiKey, string apiSecret, ILogger<KiteConnectClient>? logger)
+    private KiteConnectClient(
+        string apiKey,
+        string apiSecret,
+        TradingSettings settings,
+        ILogger<KiteConnectClient>? logger)
     {
         _apiKey = apiKey;
         _apiSecret = apiSecret;
+        _settings = settings;
         _logger = logger;
 
-        _kite = new Kite(apiKey, Debug: true);
+        _kite = new Kite(apiKey, Debug: settings.KiteDebug);
         try
         {
             _kite.SetSessionExpiryHook(OnTokenExpired);
@@ -31,13 +36,18 @@ public sealed class KiteConnectClient : IBroker
         catch (InvalidOperationException)
         {
             _logger?.LogWarning("Kite session hook setup encountered an invalid operation. Reinitializing session.");
-            CreateAsync(_apiKey, _apiSecret, _logger).Wait();
+            CreateAsync(_apiKey, _apiSecret, _settings, _logger).GetAwaiter().GetResult();
         }
     }
 
-    public static async Task<KiteConnectClient> CreateAsync(string apiKey, string apiSecret, ILogger<KiteConnectClient>? logger = null)
+    public static async Task<KiteConnectClient> CreateAsync(
+        string apiKey,
+        string apiSecret,
+        TradingSettings settings,
+        ILogger<KiteConnectClient>? logger = null)
     {
-        var client = new KiteConnectClient(apiKey, apiSecret, logger);
+        ArgumentNullException.ThrowIfNull(settings);
+        var client = new KiteConnectClient(apiKey, apiSecret, settings, logger);
 
         await client.InitializeSessionAsync();
 
@@ -55,11 +65,11 @@ public sealed class KiteConnectClient : IBroker
 
     private async Task<string> GetAccessTokenAsync()
     {
-        if (File.Exists(TokenFileName))
+        if (File.Exists(TokenFilePath))
         {
-            if (File.GetLastWriteTime(TokenFileName).Date == DateTime.Today)
+            if (File.GetLastWriteTime(TokenFilePath).Date == DateTime.Today)
             {
-                string cachedToken = await File.ReadAllTextAsync(TokenFileName);
+                string cachedToken = await File.ReadAllTextAsync(TokenFilePath);
                 if (!string.IsNullOrWhiteSpace(cachedToken))
                 {
                     _logger?.LogInformation("Using cached Kite access token from token file.");
@@ -94,7 +104,7 @@ public sealed class KiteConnectClient : IBroker
                 "Failed to generate Kite access token.");
         }
 
-        await File.WriteAllTextAsync(TokenFileName, accessToken);
+        await File.WriteAllTextAsync(TokenFilePath, accessToken);
 
         _logger?.LogInformation("Kite access token generated and stored successfully.");
 
@@ -119,21 +129,19 @@ public sealed class KiteConnectClient : IBroker
                 TransactionType: Constants.Transaction.Buy,
                 Quantity: unitsToBuy,
                 TriggerPrice: triggerPrice,
-                Price: Math.Ceiling((triggerPrice * TradingConstants.Broker.LimitOrderPriceBufferMultiplier) / TradingConstants.Broker.LimitOrderTickSize) * TradingConstants.Broker.LimitOrderTickSize,
+                Price: CalculateLimitOrderPrice(triggerPrice),
                 Product: Constants.Product.CNC,
                 OrderType: Constants.OrderType.Limit,
-                Variety: Constants.Variety.Regular
-                //Variety: Constants.Variety.AMO
-            ));
+                Variety: Constants.Variety.Regular));
 
 
     }
 
     private void OnTokenExpired()
     {
-        if (File.Exists(TokenFileName))
+        if (File.Exists(TokenFilePath))
         {
-            File.Delete(TokenFileName);
+            File.Delete(TokenFilePath);
         }
 
         _logger?.LogWarning("Kite session expired. Deleted local token cache.");
@@ -158,6 +166,35 @@ public sealed class KiteConnectClient : IBroker
                 Validity: Constants.Validity.Day,
                 Variety: Constants.Variety.Regular
             ));
+    }
+
+    public async Task<string> PlaceMarketSellOrderAsync(PositionedStock position)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+        if (position.Quantity <= 0 || decimal.Truncate(position.Quantity) != position.Quantity || position.Quantity > int.MaxValue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(position), "Market sell quantity must be a positive whole number within the broker's supported range.");
+        }
+
+        OrderResponse orderResponse = await Task.Run(() =>
+            _kite.PlaceOrder(
+                Exchange: Constants.Exchange.NSE,
+                TradingSymbol: position.Symbol,
+                TransactionType: Constants.Transaction.Sell,
+                Quantity: decimal.ToInt32(position.Quantity),
+                Product: string.IsNullOrWhiteSpace(position.Product) ? Constants.Product.CNC : position.Product,
+                OrderType: Constants.OrderType.Market,
+                MarketProtection: -1,
+                Validity: Constants.Validity.Day,
+                Variety: Constants.Variety.Regular));
+
+        _logger?.LogInformation(
+            "Placed market sell order. Symbol={Symbol}, Quantity={Quantity}, OrderId={OrderId}",
+            position.Symbol,
+            position.Quantity,
+            orderResponse.OrderId);
+
+        return orderResponse.OrderId;
     }
 
     public async Task<CompletedOrderExecution> PlaceMarketBuyOrderAndWaitForCompletionAsync(
@@ -212,11 +249,10 @@ public sealed class KiteConnectClient : IBroker
                 TransactionType: Constants.Transaction.Buy,
                 Quantity: unitsToBuy,
                 TriggerPrice: triggerPrice,
-                Price: Math.Ceiling((triggerPrice * TradingConstants.Broker.LimitOrderPriceBufferMultiplier) / TradingConstants.Broker.LimitOrderTickSize) * TradingConstants.Broker.LimitOrderTickSize,
+                Price: CalculateLimitOrderPrice(triggerPrice),
                 Product: Constants.Product.CNC,
                 OrderType: Constants.OrderType.Limit,
-                Variety: Constants.Variety.Regular
-            ), cancellationToken);
+                Variety: Constants.Variety.Regular), cancellationToken);
 
         _logger?.LogInformation("Placed limit buy order. Symbol={Symbol}, Quantity={Quantity}, TriggerPrice={TriggerPrice}, OrderId={OrderId}", symbol, unitsToBuy, triggerPrice, orderResponse.OrderId);
 
@@ -292,6 +328,55 @@ public sealed class KiteConnectClient : IBroker
         return triggerId;
     }
 
+    public async Task<string> PlaceSellGttAsync(PositionedStock position, decimal sellLimitPrice)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+        if (position.Quantity <= 0)
+            throw new ArgumentOutOfRangeException(nameof(position), "Position quantity should be greater than zero.");
+        if (sellLimitPrice <= 0)
+            throw new ArgumentOutOfRangeException(nameof(sellLimitPrice), "Sell price should be greater than zero.");
+        if (position.LastPrice <= 0)
+            throw new ArgumentOutOfRangeException(nameof(position), "Current position price should be greater than zero.");
+
+        var gttParams = new GTTParams
+        {
+            Exchange = position.Exchange,
+            TradingSymbol = position.Symbol,
+            InstrumentToken = position.InstrumentToken,
+            LastPrice = position.LastPrice,
+            TriggerType = Constants.GTT.Trigger.Single,
+            TriggerPrices = new List<decimal> { sellLimitPrice },
+            Orders = new List<GTTOrderParams>
+            {
+                new()
+                {
+                    TransactionType = Constants.Transaction.Sell,
+                    Quantity = position.Quantity,
+                    Product = string.IsNullOrWhiteSpace(position.Product)
+                        ? Constants.Product.CNC
+                        : position.Product,
+                    OrderType = Constants.OrderType.Limit,
+                    Price = sellLimitPrice
+                }
+            }
+        };
+
+        Dictionary<string, object> response = await Task.Run(() => _kite.PlaceGTT(gttParams));
+        if (!TryExtractTriggerId(response, out string triggerId))
+        {
+            throw new InvalidOperationException("GTT order placed, but trigger_id was not returned in the response.");
+        }
+
+        _logger?.LogInformation(
+            "Placed sell GTT for positioned stock. Symbol={Symbol}, Quantity={Quantity}, SellLimitPrice={SellLimitPrice}, TriggerId={TriggerId}",
+            position.Symbol,
+            position.Quantity,
+            sellLimitPrice,
+            triggerId);
+
+        return triggerId;
+    }
+
     private async Task<Order> WaitForOrderCompletionAsync(
         string orderId,
         TimeSpan? timeout = null,
@@ -301,8 +386,8 @@ public sealed class KiteConnectClient : IBroker
         if (string.IsNullOrWhiteSpace(orderId))
             throw new ArgumentException("OrderId cannot be empty.", nameof(orderId));
 
-        TimeSpan effectiveTimeout = timeout ?? DefaultOrderCompletionTimeout;
-        TimeSpan effectivePollInterval = pollInterval ?? DefaultOrderStatusPollInterval;
+        TimeSpan effectiveTimeout = timeout ?? TimeSpan.FromSeconds(_settings.OrderCompletionTimeoutSeconds);
+        TimeSpan effectivePollInterval = pollInterval ?? TimeSpan.FromSeconds(_settings.OrderStatusPollIntervalSeconds);
         DateTime deadlineUtc = DateTime.UtcNow.Add(effectiveTimeout);
 
         Order? latestOrder = null;
@@ -344,6 +429,13 @@ public sealed class KiteConnectClient : IBroker
         _logger?.LogWarning("Order completion timeout. OrderId={OrderId}, TimeoutSeconds={TimeoutSeconds}, LatestStatus={LatestStatus}", orderId, effectiveTimeout.TotalSeconds, latestStatus);
         throw new TimeoutException(
             $"Order '{orderId}' was not completed within {effectiveTimeout.TotalSeconds:N0} seconds. Latest status: {latestStatus}.");
+    }
+
+    private decimal CalculateLimitOrderPrice(decimal triggerPrice)
+    {
+        return Math.Ceiling(
+            (triggerPrice * _settings.LimitOrderPriceBufferMultiplier) / _settings.LimitOrderTickSize)
+            * _settings.LimitOrderTickSize;
     }
 
     private static CompletedOrderExecution MapCompletedOrder(Order completedOrder)
@@ -390,10 +482,96 @@ public sealed class KiteConnectClient : IBroker
         var holdings = await Task.Run(() => _kite.GetHoldings());
 
         return holdings
-            //.Where(h => h.Quantity > 0)
             .Select(h => h.TradingSymbol)
             .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
             .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<IReadOnlyCollection<PositionedStock>> GetPositionedStocksAsync()
+    {
+        var holdingsTask = Task.Run(() => _kite.GetHoldings());
+        var positionsTask = Task.Run(() => _kite.GetPositions());
+        await Task.WhenAll(holdingsTask, positionsTask);
+
+        var positionsBySymbol = new Dictionary<string, PositionedStock>(StringComparer.OrdinalIgnoreCase);
+        foreach (Holding holding in await holdingsTask)
+        {
+            if (string.IsNullOrWhiteSpace(holding.TradingSymbol))
+            {
+                continue;
+            }
+
+            decimal holdingQuantity = holding.Quantity + holding.T1Quantity;
+            positionsBySymbol[holding.TradingSymbol] = new PositionedStock(
+                holding.TradingSymbol,
+                holdingQuantity,
+                holding.AveragePrice,
+                holding.LastPrice,
+                holding.InstrumentToken,
+                holding.Exchange,
+                holding.Product);
+        }
+
+        foreach (Position dayPosition in (await positionsTask).Day.Where(position =>
+            string.Equals(position.Product, Constants.Product.CNC, StringComparison.OrdinalIgnoreCase)
+            && position.Quantity != 0
+            && !string.IsNullOrWhiteSpace(position.TradingSymbol)))
+        {
+            if (positionsBySymbol.TryGetValue(dayPosition.TradingSymbol, out PositionedStock? holdingPosition))
+            {
+                decimal combinedQuantity = holdingPosition.Quantity + dayPosition.Quantity;
+                decimal averagePrice = holdingPosition.AveragePrice;
+
+                if (dayPosition.Quantity > 0)
+                {
+                    decimal existingQuantity = Math.Max(0, holdingPosition.Quantity);
+                    averagePrice = combinedQuantity > 0
+                        ? ((holdingPosition.AveragePrice * existingQuantity) + (dayPosition.AveragePrice * dayPosition.Quantity)) / combinedQuantity
+                        : dayPosition.AveragePrice;
+                }
+
+                positionsBySymbol[dayPosition.TradingSymbol] = holdingPosition with
+                {
+                    Quantity = combinedQuantity,
+                    AveragePrice = averagePrice,
+                    LastPrice = dayPosition.LastPrice,
+                    Product = dayPosition.Product
+                };
+            }
+            else
+            {
+                positionsBySymbol[dayPosition.TradingSymbol] = new PositionedStock(
+                    dayPosition.TradingSymbol,
+                    dayPosition.Quantity,
+                    dayPosition.AveragePrice,
+                    dayPosition.LastPrice,
+                    dayPosition.InstrumentToken,
+                    dayPosition.Exchange,
+                    dayPosition.Product);
+            }
+        }
+
+        return positionsBySymbol.Values
+            .Where(position => position.Quantity > 0)
+            .ToArray();
+    }
+
+    public async Task<IReadOnlyCollection<ActiveSellTarget>> GetActiveSellTargetsAsync()
+    {
+        var gtts = await Task.Run(() => _kite.GetGTTs());
+
+        return gtts
+            .Where(gtt => string.Equals(gtt.Status, "active", StringComparison.OrdinalIgnoreCase))
+            .Where(gtt => gtt.Orders.Any(order =>
+                string.Equals(order.TransactionType, Constants.Transaction.Sell, StringComparison.OrdinalIgnoreCase)))
+            .Where(gtt => gtt.Condition.HasValue
+                && !string.IsNullOrWhiteSpace(gtt.Condition.Value.TradingSymbol))
+            .Select(gtt => new ActiveSellTarget(
+                gtt.Condition!.Value.TradingSymbol,
+                gtt.Orders.First(order =>
+                    string.Equals(order.TransactionType, Constants.Transaction.Sell, StringComparison.OrdinalIgnoreCase)).Price,
+                gtt.Id.ToString(CultureInfo.InvariantCulture)))
+            .ToArray();
     }
 
 }

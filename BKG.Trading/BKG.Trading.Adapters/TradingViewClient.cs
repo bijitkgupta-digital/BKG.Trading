@@ -1,30 +1,24 @@
-﻿using BKG.Trading.Domain.Contract;
-using BKG.Trading.Domain.Constants;
+using BKG.Trading.Domain.Contract;
+using BKG.Trading.Domain.Entity;
 using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-internal sealed record TradingViewStock
-{
-    public required string Symbol { get; init; }
-    public decimal? ChangePercent { get; init; }
-    public decimal? ClosePrice { get; init; }
-    public decimal? Atr { get; init; }
-    public decimal? Rsi { get; init; }
-    public decimal? Sma20 { get; init; }
-    public decimal? Sma50 { get; init; }
-    public decimal? Sma100 { get; init; }
-    public decimal? Sma200 { get; init; }
-}
+namespace BKG.Trading.Adapters;
 
 public sealed class TradingViewClient : IScreener
 {
     private readonly HttpClient _httpClient;
-    private readonly ILogger<TradingViewClient>? _logger;
+    private readonly TradingSettings _settings;
+    private readonly ILogger<TradingViewClient> _logger;
 
-    public TradingViewClient(HttpClient httpClient, ILogger<TradingViewClient>? logger = null)
+    public TradingViewClient(
+        HttpClient httpClient,
+        TradingSettings settings,
+        ILogger<TradingViewClient> logger)
     {
         _httpClient = httpClient;
+        _settings = settings;
         _logger = logger;
     }
 
@@ -32,7 +26,7 @@ public sealed class TradingViewClient : IScreener
     {
         var payload = BuildSwingStocksV2Payload();
 
-        var response = await _httpClient.PostAsJsonAsync(TradingConstants.TradingView.ScannerEndpointUrl, payload);
+        var response = await _httpClient.PostAsJsonAsync(_settings.TradingView.ScannerEndpointUrl, payload);
 
         response.EnsureSuccessStatusCode();
 
@@ -102,7 +96,7 @@ public sealed class TradingViewClient : IScreener
 
             .Where(x =>
                 x.Rsi.HasValue &&
-                x.Rsi < 70)
+                x.Rsi < _settings.TradingView.RsiMaximum)
 
             .Where(x =>
             {
@@ -112,13 +106,13 @@ public sealed class TradingViewClient : IScreener
                 decimal atrPct =
                     (x.Atr.Value / x.ClosePrice.Value) * 100m;
 
-                return atrPct >= TradingConstants.TradingView.AtrPercentMinimum &&
-                       atrPct <= TradingConstants.TradingView.AtrPercentMaximum;
+                return atrPct >= _settings.TradingView.AtrPercentMinimum &&
+                       atrPct <= _settings.TradingView.AtrPercentMaximum;
             })
             .Where(x =>
                 x.ChangePercent.HasValue &&
-                x.ChangePercent >= TradingConstants.TradingView.ChangePercentMinimum &&
-                x.ChangePercent <= TradingConstants.TradingView.ChangePercentMaximum)
+                x.ChangePercent >= _settings.TradingView.ChangePercentMinimum &&
+                x.ChangePercent <= _settings.TradingView.ChangePercentMaximum)
 
             .Where(x =>
             {
@@ -130,8 +124,8 @@ public sealed class TradingViewClient : IScreener
                     ((x.ClosePrice.Value - x.Sma200.Value)
                         / x.Sma200.Value) * 100m;
 
-                return priceAboveSma200Pct >= TradingConstants.TradingView.PriceAboveSma200PercentMinimum &&
-                       priceAboveSma200Pct <= TradingConstants.TradingView.PriceAboveSma200PercentMaximum;
+                return priceAboveSma200Pct >= _settings.TradingView.PriceAboveSma200PercentMinimum &&
+                       priceAboveSma200Pct <= _settings.TradingView.PriceAboveSma200PercentMaximum;
             });
 
         return filteredStocks.ToDictionary(
@@ -154,7 +148,7 @@ public sealed class TradingViewClient : IScreener
 
         return decimal.TryParse(value.ToString(), out decimal parsed) ? parsed : null;
     }
-    private static object BuildSwingStocksV2Payload()
+    private object BuildSwingStocksV2Payload()
     {
         return new
         {
@@ -182,14 +176,14 @@ public sealed class TradingViewClient : IScreener
                 {
                     left = "exchange",
                     operation = "equal",
-                    right = TradingConstants.TradingView.ExchangeNse
+                    right = _settings.TradingView.Exchange
                 },
                 // Market Cap > 200B INR
                 new
                 {
                     left = "market_cap_basic",
                     operation = "greater",
-                    right = TradingConstants.TradingView.MarketCapMinimum
+                    right = _settings.TradingView.MarketCapMinimum
                 }
             }
         };

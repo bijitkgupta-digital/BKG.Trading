@@ -1,17 +1,18 @@
 ﻿using BKG.Trading.Domain.Contract;
+using BKG.Trading.Domain.Entity;
 using FyersCSharpSDK;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
+using System.Globalization;
 
 namespace BKG.Trading.Adapters;
 
 public sealed class FyersClient : ILTPProvider
 {
     private const string TokenFileName = "access_token.txt";
-    private const int MaxSymbolsPerRequest = 50;
-    private static readonly TimeSpan ApiDelay = TimeSpan.FromSeconds(1);
+    private static string TokenFilePath => Path.Combine(AppContext.BaseDirectory, TokenFileName);
 
-    private readonly HttpClient _httpClient;
+    private readonly FyersSettings _settings;
     private readonly ILogger<FyersClient>? _logger;
     private readonly string _appId;
     private readonly string _secretKey;
@@ -19,24 +20,36 @@ public sealed class FyersClient : ILTPProvider
 
     private string _accessToken = string.Empty;
 
-    private FyersClient(HttpClient httpClient, string appId, string secretKey, string redirectUri, ILogger<FyersClient>? logger)
+    private FyersClient(
+        string appId,
+        string secretKey,
+        string redirectUri,
+        FyersSettings settings,
+        ILogger<FyersClient>? logger)
     {
-        _httpClient = httpClient;
+        _settings = settings;
         _logger = logger;
         _appId = appId;
         _secretKey = secretKey;
         _redirectUri = redirectUri;
     }
 
-    public static async Task<FyersClient> CreateAsync(HttpClient httpClient, string appId, string secretKey, string redirectUri, ILogger<FyersClient>? logger = null)
+    public static async Task<FyersClient> CreateAsync(
+        string appId,
+        string secretKey,
+        string redirectUri,
+        FyersSettings settings,
+        ILogger<FyersClient>? logger = null)
     {
-        var client = new FyersClient(httpClient, appId, secretKey, redirectUri, logger);
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Validate();
+
+        var client = new FyersClient(appId, secretKey, redirectUri, settings, logger);
         await client.AuthenticateAsync();
         return client;
     }
 
-    public async Task<IDictionary<string, decimal>> FetchLTPAsync(
-    IEnumerable<string> symbols)
+    public async Task<IDictionary<string, decimal>> FetchLTPAsync(IEnumerable<string> symbols)
     {
         ArgumentNullException.ThrowIfNull(symbols);
 
@@ -54,7 +67,7 @@ public sealed class FyersClient : ILTPProvider
         var result = new Dictionary<string, decimal>(
             StringComparer.OrdinalIgnoreCase);
 
-        foreach (var batch in Batch(symbolList, MaxSymbolsPerRequest))
+        foreach (var batch in Batch(symbolList, _settings.MaximumSymbolsPerRequest))
         {
             List<StockModel> quotes =
                 await FetchLTPBatchAsync(batch);
@@ -62,8 +75,7 @@ public sealed class FyersClient : ILTPProvider
             foreach (var quote in quotes)
             {
                 string symbol = NormalizeSymbol(quote.Symbol);
-                // TT appears to be the traded price in FYERS SDK
-                if (decimal.TryParse(quote.TT, out decimal ltp))
+                if (decimal.TryParse(quote.TT, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal ltp))
                 {
                     result[symbol] = ltp;
                 }
@@ -74,10 +86,6 @@ public sealed class FyersClient : ILTPProvider
 
         return result;
     }
-
-    // ==========================================================
-    // AUTHENTICATION
-    // ==========================================================
 
     private async Task AuthenticateAsync()
     {
@@ -104,13 +112,13 @@ public sealed class FyersClient : ILTPProvider
 
     private async Task<string> GetAccessTokenAsync()
     {
-        if (File.Exists(TokenFileName))
+        if (File.Exists(TokenFilePath))
         {
-            var tokenDate = File.GetLastWriteTime(TokenFileName).Date;
+            var tokenDate = File.GetLastWriteTime(TokenFilePath).Date;
 
             if (tokenDate == DateTime.Today)
             {
-                string token = await File.ReadAllTextAsync(TokenFileName);
+                string token = await File.ReadAllTextAsync(TokenFilePath);
 
                 if (!string.IsNullOrWhiteSpace(token))
                     return token.Trim();
@@ -153,18 +161,13 @@ public sealed class FyersClient : ILTPProvider
         }
 
         await File.WriteAllTextAsync(
-            TokenFileName,
+            TokenFilePath,
             accessToken);
 
         return accessToken;
     }
 
-    // ==========================================================
-    // COMMON API METHOD
-    // ==========================================================
-
-    private async Task<List<StockModel>> FetchLTPBatchAsync(
-    IEnumerable<string> symbols)
+    private async Task<List<StockModel>> FetchLTPBatchAsync(IEnumerable<string> symbols)
     {
         var fyersSymbols = symbols
             .Select(s => $"NSE:{s}-EQ")
@@ -175,7 +178,7 @@ public sealed class FyersClient : ILTPProvider
         Tuple<List<StockModel>, JObject> response =
             await fyers.GetStockQuotesV2(fyersSymbols);
 
-        await Task.Delay(ApiDelay);
+        await Task.Delay(_settings.ApiDelayMilliseconds);
 
         if (response?.Item1 == null)
         {
@@ -185,10 +188,6 @@ public sealed class FyersClient : ILTPProvider
 
         return response.Item1;
     }
-
-    // ==========================================================
-    // HELPERS
-    // ==========================================================
 
     private static string NormalizeSymbol(string fyersSymbol)
     {
@@ -209,8 +208,14 @@ public sealed class FyersClient : ILTPProvider
         }
     }
 
-    public Task<decimal> FetchLTPAsync(string symbol)
+    public async Task<decimal> FetchLTPAsync(string symbol)
     {
-        throw new NotImplementedException("FyersClient.FetchLTPAsync");
+        IDictionary<string, decimal> prices = await FetchLTPAsync(new[] { symbol });
+        if (prices.TryGetValue(symbol, out decimal price))
+        {
+            return price;
+        }
+
+        throw new InvalidOperationException($"Fyers returned no quote for symbol '{symbol}'.");
     }
 }

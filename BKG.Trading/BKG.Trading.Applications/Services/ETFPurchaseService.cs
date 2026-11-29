@@ -1,6 +1,9 @@
 ﻿using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Contract;
+using BKG.Trading.Domain.Entity;
 using Microsoft.Extensions.Logging;
+
+namespace BKG.Trading.Applications.StockSwing;
 
 public sealed class ETFPurchaseService : IETFPurchaseService
 {
@@ -8,13 +11,20 @@ public sealed class ETFPurchaseService : IETFPurchaseService
     private readonly ILTPProvider _ltpProvider;
     private readonly IBroker _broker;
     private readonly ILogger<ETFPurchaseService> _logger;
+    private readonly TradingSettings _settings;
 
-    public ETFPurchaseService(ITradingRepository repository, ILTPProvider ltpProvider, IBroker broker, ILogger<ETFPurchaseService> logger)
+    public ETFPurchaseService(
+        ITradingRepository repository,
+        ILTPProvider ltpProvider,
+        IBroker broker,
+        ILogger<ETFPurchaseService> logger,
+        TradingSettings settings)
     {
         _repository = repository;
         _ltpProvider = ltpProvider;
         _broker = broker;
         _logger = logger;
+        _settings = settings;
     }
 
     public async Task<ETFPurchaseResult> ExecuteAsync()
@@ -27,9 +37,12 @@ public sealed class ETFPurchaseService : IETFPurchaseService
 
         _logger.LogInformation("Step=MarginCheck AvailableMargin={AvailableMargin}", availableMargin);
 
-        if (availableMargin <= 100m)
+        if (availableMargin <= _settings.MinimumEtfMargin)
         {
-            _logger.LogWarning("ETF averaging skipped due to insufficient margin. AvailableMargin={AvailableMargin}", availableMargin);
+            _logger.LogWarning(
+                "ETF averaging skipped due to insufficient margin. AvailableMargin={AvailableMargin}, MinimumRequired={MinimumRequired}",
+                availableMargin,
+                _settings.MinimumEtfMargin);
             return CreateResult(purchases);
         }
 
@@ -57,9 +70,21 @@ public sealed class ETFPurchaseService : IETFPurchaseService
             if (unitsToBuy <= 0)
                 continue;
 
-            _logger.LogInformation("Placing ETF market buy order. Symbol={Symbol}, Units={Units}, Ltp={Ltp}", etf.Symbol, unitsToBuy, ltp);
+            _logger.LogInformation(
+                "Placing ETF {OrderType} buy order. Symbol={Symbol}, Units={Units}, Ltp={Ltp}",
+                _settings.BuyOrderType,
+                etf.Symbol,
+                unitsToBuy,
+                ltp);
 
-            await _broker.PlaceMarketBuyOrderAsync(etf.Symbol, unitsToBuy);
+            if (string.Equals(_settings.BuyOrderType, "Market", StringComparison.OrdinalIgnoreCase))
+            {
+                await _broker.PlaceMarketBuyOrderAsync(etf.Symbol, unitsToBuy);
+            }
+            else
+            {
+                await _broker.PlaceLimitBuyOrderAsync(etf.Symbol, unitsToBuy, ltp);
+            }
 
             purchases.Add(new ETFPurchaseRecord
             {

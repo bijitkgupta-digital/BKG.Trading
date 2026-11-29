@@ -1,5 +1,5 @@
 ﻿using BKG.Trading.Domain.Contract;
-using BKG.Trading.Domain.Entities;
+using BKG.Trading.Domain.Entity;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using System.Data;
