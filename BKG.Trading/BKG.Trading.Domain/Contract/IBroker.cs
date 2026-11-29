@@ -5,7 +5,8 @@ namespace BKG.Trading.Domain.Contract
     public interface IBroker
     {
         Task<decimal> GetAvailableMarginAsync();
-        Task<IEnumerable<string>> GetExistingHoldings();
+        Task<IEnumerable<string>> GetExistingStockHoldings();
+        Task<IEnumerable<string>> GetExistingETFHoldings();
         Task<IReadOnlyCollection<PositionedStock>> GetPositionedStocksAsync();
         Task<IReadOnlyCollection<ActiveSellTarget>> GetActiveSellTargetsAsync();
         Task<string> PlaceSellGttAsync(PositionedStock position, decimal sellLimitPrice);

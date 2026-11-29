@@ -11,31 +11,34 @@ public sealed class StockSwingService
     private readonly IBroker _broker;
     private readonly ILogger<StockSwingService> _logger;
     private readonly TradingSettings _settings;
+    private readonly StockSwingSettings _stockSwingSettings;
 
     public StockSwingService(
         IScreener screener,
         ILTPProvider ltpProvider,
         IBroker broker,
         ILogger<StockSwingService> logger,
-        TradingSettings settings)
+        TradingSettings settings,
+        StockSwingSettings stockSwingSettings)
     {
         _screener = screener;
         _ltpProvider = ltpProvider;
         _broker = broker;
         _logger = logger;
         _settings = settings;
+        _stockSwingSettings = stockSwingSettings;
     }
 
     public async Task<StockPurchaseResult> PurchaseAsync()
     {
         var purchases = new List<StockPurchaseRecord>();
         decimal availableMargin = await _broker.GetAvailableMarginAsync();
-        if (availableMargin < _settings.MinimumFundAllotment)
+        if (availableMargin < _stockSwingSettings.MinimumFundAllotment)
         {
             _logger.LogWarning(
                 "Skipping stock swing due to insufficient margin. AvailableMargin={AvailableMargin}, MinimumRequired={MinimumRequired}",
                 availableMargin,
-                _settings.MinimumFundAllotment);
+                _stockSwingSettings.MinimumFundAllotment);
 
             Console.ForegroundColor = ConsoleColor.Yellow;
             Console.WriteLine();
@@ -46,10 +49,10 @@ public sealed class StockSwingService
             return CreatePurchaseResult(purchases);
         }
 
-        HashSet<string> existingHoldings = (await _broker.GetExistingHoldings())
+        HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         int maximumStocksToPurchase = Math.Max(0, Math.Min(
-            (int)(availableMargin / _settings.MinimumFundAllotment),
+            (int)(availableMargin / _stockSwingSettings.MinimumFundAllotment),
             _settings.MaximumStockPoolSize - existingHoldings.Count));
 
         IEnumerable<string> selectedStocks = (await _screener.GetSwingStockListAsync())

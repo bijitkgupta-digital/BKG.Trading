@@ -8,9 +8,9 @@ namespace BKG.Trading.Adapters;
 
 public sealed class KiteConnectClient : IBroker
 {
-    private const string TokenFileName = "kite_access_token.txt";
-    private static string TokenFilePath => Path.Combine(AppContext.BaseDirectory, TokenFileName);
-
+    private readonly string _accountId;
+    private readonly string _tokenFilePath;
+    private readonly HashSet<string> _etfSymbols;
     private readonly Kite _kite;
     private readonly TradingSettings _settings;
     private readonly string _apiKey;
@@ -18,11 +18,16 @@ public sealed class KiteConnectClient : IBroker
     private readonly ILogger<KiteConnectClient>? _logger;
 
     private KiteConnectClient(
+        string accountId,
         string apiKey,
         string apiSecret,
+        IEnumerable<string> etfSymbols,
         TradingSettings settings,
         ILogger<KiteConnectClient>? logger)
     {
+        _accountId = accountId;
+        _tokenFilePath = Path.Combine(AppContext.BaseDirectory, $"kite_access_token_{accountId}.txt");
+        _etfSymbols = etfSymbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
         _apiKey = apiKey;
         _apiSecret = apiSecret;
         _settings = settings;
@@ -35,19 +40,28 @@ public sealed class KiteConnectClient : IBroker
         }
         catch (InvalidOperationException)
         {
-            _logger?.LogWarning("Kite session hook setup encountered an invalid operation. Reinitializing session.");
-            CreateAsync(_apiKey, _apiSecret, _settings, _logger).GetAwaiter().GetResult();
+            _logger?.LogWarning("Kite session hook setup encountered an invalid operation. Reinitializing session. Account={AccountId}", _accountId);
+            CreateAsync(_accountId, _apiKey, _apiSecret, _etfSymbols, _settings, _logger).GetAwaiter().GetResult();
         }
     }
 
     public static async Task<KiteConnectClient> CreateAsync(
+        string accountId,
         string apiKey,
         string apiSecret,
+        IEnumerable<string> etfSymbols,
         TradingSettings settings,
         ILogger<KiteConnectClient>? logger = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(etfSymbols);
         ArgumentNullException.ThrowIfNull(settings);
-        var client = new KiteConnectClient(apiKey, apiSecret, settings, logger);
+        if (!accountId.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'))
+        {
+            throw new ArgumentException("Account ID can contain only letters, numbers, hyphens, and underscores.", nameof(accountId));
+        }
+
+        var client = new KiteConnectClient(accountId, apiKey, apiSecret, etfSymbols, settings, logger);
 
         await client.InitializeSessionAsync();
 
@@ -65,11 +79,11 @@ public sealed class KiteConnectClient : IBroker
 
     private async Task<string> GetAccessTokenAsync()
     {
-        if (File.Exists(TokenFilePath))
+        if (File.Exists(_tokenFilePath))
         {
-            if (File.GetLastWriteTime(TokenFilePath).Date == DateTime.Today)
+            if (File.GetLastWriteTime(_tokenFilePath).Date == DateTime.Today)
             {
-                string cachedToken = await File.ReadAllTextAsync(TokenFilePath);
+                string cachedToken = await File.ReadAllTextAsync(_tokenFilePath);
                 if (!string.IsNullOrWhiteSpace(cachedToken))
                 {
                     _logger?.LogInformation("Using cached Kite access token from token file.");
@@ -104,7 +118,7 @@ public sealed class KiteConnectClient : IBroker
                 "Failed to generate Kite access token.");
         }
 
-        await File.WriteAllTextAsync(TokenFilePath, accessToken);
+        await File.WriteAllTextAsync(_tokenFilePath, accessToken);
 
         _logger?.LogInformation("Kite access token generated and stored successfully.");
 
@@ -139,9 +153,9 @@ public sealed class KiteConnectClient : IBroker
 
     private void OnTokenExpired()
     {
-        if (File.Exists(TokenFilePath))
+        if (File.Exists(_tokenFilePath))
         {
-            File.Delete(TokenFilePath);
+            File.Delete(_tokenFilePath);
         }
 
         _logger?.LogWarning("Kite session expired. Deleted local token cache.");
@@ -164,6 +178,7 @@ public sealed class KiteConnectClient : IBroker
                 OrderType: Constants.OrderType.Market,
                 MarketProtection: -1,
                 Validity: Constants.Validity.Day,
+                //Variety: Constants.Variety.AMO
                 Variety: Constants.Variety.Regular
             ));
     }
@@ -477,14 +492,28 @@ public sealed class KiteConnectClient : IBroker
         return !string.IsNullOrWhiteSpace(triggerId);
     }
 
-    public async Task<IEnumerable<string>> GetExistingHoldings()
+    public async Task<IEnumerable<string>> GetExistingStockHoldings()
     {
         var holdings = await Task.Run(() => _kite.GetHoldings());
 
         return holdings
-            .Select(h => h.TradingSymbol)
+            .Select(holding => holding.TradingSymbol)
             .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+            .Where(symbol => !_etfSymbols.Contains(symbol))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public async Task<IEnumerable<string>> GetExistingETFHoldings()
+    {
+        var holdings = await Task.Run(() => _kite.GetHoldings());
+
+        return holdings
+            .Select(holding => holding.TradingSymbol)
+            .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
+            .Where(symbol => _etfSymbols.Contains(symbol))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     public async Task<IReadOnlyCollection<PositionedStock>> GetPositionedStocksAsync()

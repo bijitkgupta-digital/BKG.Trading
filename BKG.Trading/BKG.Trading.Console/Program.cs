@@ -3,7 +3,6 @@ using BKG.Trading.Applications.StockSwing;
 using BKG.Trading.Domain.Contract;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Logging;
-using BKG.Trading.Repository.SQL;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -22,9 +21,9 @@ internal class Program
         TradingSettings settings = configuration.GetSection("Trading").Get<TradingSettings>() ?? new();
         settings.Validate();
 
-        if (!TryParseCommand(args, out string command, out decimal? requestedSellTargetPercentage))
+        if (!TryParseCommand(args, out string command, out string accountId, out decimal? requestedSellTargetPercentage))
         {
-            PrintUsage(settings);
+            PrintUsage(settings, configuration.GetSection("Accounts").GetChildren().Select(account => account.Key));
             return 2;
         }
 
@@ -56,15 +55,22 @@ internal class Program
 
         try
         {
-            IServiceProvider serviceProvider = await BuildServiceProvider(configuration, loggerFactory, settings);
+            IServiceProvider serviceProvider = await BuildServiceProvider(configuration, loggerFactory, settings, accountId);
+            logger.LogInformation("Selected trading account. Account={AccountId}", accountId);
 
-            if (command == "purchase")
+            switch (command)
             {
-                await RunStockSwingPurchaseAsync(serviceProvider);
-            }
-            else
-            {
-                await RunStockSwingSellTargetAsync(serviceProvider, sellTargetPercentage);
+                case "etfaverage|purchase":
+                    await RunEtfAveragePurchaseAsync(serviceProvider);
+                    break;
+                case "stockswing|purchase":
+                    await RunStockSwingPurchaseAsync(serviceProvider);
+                    break;
+                case "stockswing|set-sell-target":
+                    await RunStockSwingSellTargetAsync(serviceProvider, sellTargetPercentage);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unsupported command '{command}'.");
             }
 
             logger.LogInformation("Trading command execution completed successfully. Command={Command}", command);
@@ -81,84 +87,143 @@ internal class Program
         }
     }
 
-    private static bool TryParseCommand(string[] args, out string command, out decimal? sellTargetPercentage)
+    private static bool TryParseCommand(
+        string[] args,
+        out string command,
+        out string accountId,
+        out decimal? sellTargetPercentage)
     {
         command = string.Empty;
+        accountId = string.Empty;
         sellTargetPercentage = null;
 
-        if (args.Length < 2 || !string.Equals(args[0], "stockswing", StringComparison.OrdinalIgnoreCase))
+        if (args.Length < 3)
         {
             return false;
         }
 
-        if (string.Equals(args[1], "purchase", StringComparison.OrdinalIgnoreCase) && args.Length == 2)
+        string userCommand = $"{args[0].ToLowerInvariant()} {args[1].ToLowerInvariant()}";
+        command = userCommand switch
         {
-            command = "purchase";
-            return true;
-        }
+            "stockswing purchase" => "stockswing|purchase",
+            "stockswing set-sell-target" => "stockswing|set-sell-target",
+            "etfaverage purchase" => "etfaverage|purchase",
+            _ => string.Empty
+        };
 
-        if (!string.Equals(args[1], "set-sell-target", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (args.Length == 2)
-        {
-            command = "set-sell-target";
-            return true;
-        }
-
-        if (args.Length != 4 || !string.Equals(args[2], "--percentage", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(command))
         {
             return false;
         }
 
-        if (string.Equals(args[3], "null", StringComparison.OrdinalIgnoreCase))
+        bool hasAccount = false;
+        bool hasPercentage = false;
+
+        for (int index = 2; index < args.Length; index++)
         {
-            command = "set-sell-target";
-            return true;
+            switch (args[index].ToLowerInvariant())
+            {
+                case "--account":
+                    if (hasAccount || index + 1 >= args.Length || !IsValidAccountId(args[index + 1]))
+                    {
+                        return false;
+                    }
+
+                    accountId = args[++index];
+                    hasAccount = true;
+                    break;
+
+                case "--percentage":
+                    if (command != "set-sell-target" || hasPercentage || index + 1 >= args.Length)
+                    {
+                        return false;
+                    }
+
+                    string value = args[++index];
+                    hasPercentage = true;
+                    if (string.Equals(value, "null", StringComparison.OrdinalIgnoreCase))
+                    {
+                        break;
+                    }
+
+                    if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsedPercentage)
+                        || parsedPercentage < TradingSettings.MinimumSellMarkupPercentage)
+                    {
+                        return false;
+                    }
+
+                    sellTargetPercentage = parsedPercentage;
+                    break;
+
+                default:
+                    return false;
+            }
         }
 
-        if (!decimal.TryParse(args[3], NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsedPercentage)
-            || parsedPercentage < TradingSettings.MinimumSellMarkupPercentage)
-        {
-            return false;
-        }
-
-        command = "set-sell-target";
-        sellTargetPercentage = parsedPercentage;
-        return true;
+        return hasAccount;
     }
 
-    private static void PrintUsage(TradingSettings settings)
+    private static bool IsValidAccountId(string accountId)
+    {
+        return !string.IsNullOrWhiteSpace(accountId)
+            && accountId.All(character => char.IsLetterOrDigit(character) || character is '-' or '_');
+    }
+
+    private static void PrintUsage(TradingSettings settings, IEnumerable<string> accountIds)
     {
         Console.WriteLine("Usage:");
-        Console.WriteLine("  BKG.Trading.Console stockswing purchase");
-        Console.WriteLine($"  BKG.Trading.Console stockswing set-sell-target [--percentage <percent|NULL>] (default {settings.SellTargetPercentage:N2}%)");
+        Console.WriteLine("  BKG.Trading.Console etfaverage purchase --account <account-id>");
+        Console.WriteLine("  BKG.Trading.Console stockswing purchase --account <account-id>");
+        Console.WriteLine($"  BKG.Trading.Console stockswing set-sell-target --account <account-id> [--percentage <percent|NULL>] (default {settings.SellTargetPercentage:N2}%)");
+
+        string configuredAccounts = string.Join(", ", accountIds);
+        Console.WriteLine($"Configured accounts: {(string.IsNullOrWhiteSpace(configuredAccounts) ? "none" : configuredAccounts)}");
     }
 
     private static async Task<IServiceProvider> BuildServiceProvider(
         IConfiguration configuration,
         ILoggerFactory loggerFactory,
-        TradingSettings settings)
+        TradingSettings settings,
+        string accountId)
     {
         string dbConnectionString = configuration.GetConnectionString("TradingDatabase")
             ?? throw new InvalidOperationException("Connection string 'TradingDatabase' not found.");
-        string kiteApiKey = configuration["KiteConfig:ApiKey"]
-            ?? throw new InvalidOperationException("Kite ApiKey configuration is missing.");
-        string kiteApiSecret = configuration["KiteConfig:AccessToken"]
-            ?? throw new InvalidOperationException("Kite access-token configuration is missing.");
+        IConfigurationSection accountsSection = configuration.GetSection("Accounts");
+        IConfigurationSection? accountSection = accountsSection.GetChildren()
+            .FirstOrDefault(section => string.Equals(section.Key, accountId, StringComparison.OrdinalIgnoreCase));
+        if (accountSection is null)
+        {
+            throw new InvalidOperationException($"Account '{accountId}' is not configured in the Accounts section.");
+        }
+
+        KiteAccountSettings accountSettings = accountSection.Get<KiteAccountSettings>() ?? new();
+        accountSettings.Validate(accountSection.Key);
+        var stockSwingSettings = new StockSwingSettings
+        {
+            MinimumFundAllotment = accountSettings.MinimumFundAllotment
+        };
+        stockSwingSettings.Validate();
 
         ILogger<KiteConnectClient> kiteLogger = loggerFactory.CreateLogger<KiteConnectClient>();
-        IBroker kiteBroker = await KiteConnectClient.CreateAsync(kiteApiKey, kiteApiSecret, settings, kiteLogger);
+        ITradingRepository etfMasterStore = new JsonETFMasterStore(Path.Combine(AppContext.BaseDirectory, "ETFMaster.json"));
+        IReadOnlyList<ETF> etfMaster = await etfMasterStore.LoadETFMasterAsync();
+        string[] etfSymbols = etfMaster.Select(etf => etf.ETFName).ToArray();
+        IBroker kiteBroker = await KiteConnectClient.CreateAsync(
+            accountSection.Key,
+            accountSettings.ApiKey,
+            accountSettings.ApiSecret,
+            etfSymbols,
+            settings,
+            kiteLogger);
 
         var services = new ServiceCollection()
             .AddSingleton(loggerFactory)
             .AddSingleton(settings)
+            .AddSingleton(stockSwingSettings)
+            .AddSingleton<ITradingRepository>(etfMasterStore)
             .AddSingleton(typeof(ILogger<>), typeof(Logger<>))
-            .AddSingleton<ITradingRepository>(_ => new DapperTradingRepository(dbConnectionString))
             .AddSingleton<IBroker>(kiteBroker)
-            .AddTransient<ETFPurchaseService>()
+            .AddTransient<ETFAverageService>()
             .AddTransient<StockSwingService>();
 
         services.AddHttpClient<IScreener, TradingViewClient>();
@@ -188,47 +253,32 @@ internal class Program
         return services.BuildServiceProvider();
     }
 
-    private static async Task RunEtfAveragingAsync(IServiceProvider serviceProvider)
+    private static async Task RunEtfAveragePurchaseAsync(IServiceProvider serviceProvider)
     {
         ILogger<Program> logger = serviceProvider.GetRequiredService<ILogger<Program>>();
+        ETFAverageService purchaseService = serviceProvider.GetRequiredService<ETFAverageService>();
+
         Console.WriteLine();
-        Console.WriteLine("Running ETF Averaging Strategy...");
-        logger.LogInformation("Starting ETF averaging strategy execution.");
+        Console.WriteLine("Running ETF average purchase...");
+        logger.LogInformation("Starting ETF average purchase.");
 
-        var purchaseService =
-            serviceProvider.GetRequiredService<ETFPurchaseService>();
-
-        var result =
-            await purchaseService.ExecuteAsync();
-
+        ETFPurchaseResult result = await purchaseService.PurchaseAsync();
         if (!result.AnyPurchase)
         {
-            logger.LogInformation("ETF averaging finished with no purchases.");
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine("No ETF purchases triggered today.");
-            Console.ResetColor();
+            Console.WriteLine("No ETF purchase levels were triggered.");
+            logger.LogInformation("ETF average purchase completed with no orders.");
             return;
         }
 
-        Console.ForegroundColor = ConsoleColor.Green;
-
         Console.WriteLine();
         Console.WriteLine("ETF Purchase Summary");
-        Console.WriteLine("--------------------");
-
-        foreach (var purchase in result.Purchases)
+        Console.WriteLine("---------------------");
+        foreach (ETFPurchaseRecord purchase in result.Purchases)
         {
-            Console.WriteLine(
-                $"{purchase.Symbol,-10} " +
-                $"Price: {purchase.Ltp:N2} " +
-                $"Units: {purchase.UnitsPurchased}");
+            Console.WriteLine($"{purchase.Symbol,-12} LTP: {purchase.Ltp,10:N2} Units: {purchase.UnitsPurchased}");
         }
 
-        logger.LogInformation("ETF averaging finished with {PurchaseCount} purchases.", result.Purchases.Count);
-
-        Console.ResetColor();
-
-        await Task.CompletedTask;
+        logger.LogInformation("ETF average purchase completed. PurchaseCount={PurchaseCount}", result.Purchases.Count);
     }
 
     private static async Task RunStockSwingPurchaseAsync(IServiceProvider serviceProvider)

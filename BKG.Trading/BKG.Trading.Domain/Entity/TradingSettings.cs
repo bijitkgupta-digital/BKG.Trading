@@ -4,7 +4,6 @@ public sealed class TradingSettings
 {
     public const decimal MinimumSellMarkupPercentage = 1.57m;
 
-    public decimal MinimumFundAllotment { get; set; } = 200_000m;
     public int MaximumStockPoolSize { get; set; } = 10;
     public decimal MinimumEtfMargin { get; set; } = 100m;
     public string BuyOrderType { get; set; } = "Market";
@@ -26,11 +25,6 @@ public sealed class TradingSettings
 
     public void Validate()
     {
-        if (MinimumFundAllotment <= 0)
-        {
-            throw new InvalidOperationException("Trading:MinimumFundAllotment must be greater than zero.");
-        }
-
         if (MaximumStockPoolSize <= 0)
         {
             throw new InvalidOperationException("Trading:MaximumStockPoolSize must be greater than zero.");

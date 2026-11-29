@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "BKG.Trading.Console": {
+      "commandName": "Project",
+      "commandLineArgs": "etfaverage purchase --account primary"
+    }
+  }
+}

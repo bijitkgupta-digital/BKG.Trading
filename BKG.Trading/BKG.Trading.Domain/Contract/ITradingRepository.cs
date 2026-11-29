@@ -1,9 +1,9 @@
-﻿using BKG.Trading.Domain.Entity;
+using BKG.Trading.Domain.Entity;
 
 namespace BKG.Trading.Domain.Contract;
 
 public interface ITradingRepository
 {
-    Task<IEnumerable<ETF>> GetETFWatchlistAsync();
-    Task UpdateRecentPeakPriceAsync(string symbol, decimal ltp);
+    Task<IReadOnlyList<ETF>> LoadETFMasterAsync(CancellationToken cancellationToken = default);
+    Task SaveETFMasterAsync(IReadOnlyCollection<ETF> etfs, CancellationToken cancellationToken = default);
 }
