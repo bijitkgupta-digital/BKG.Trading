@@ -1,0 +1,112 @@
+[
+  {
+    "ETFName": "NIFTYBEES",
+    "ATH": 302.25,
+    "CurrentPrice": 292.29,
+    "Level1": 1.50,
+    "Level2": 3.94,
+    "Level3": 7.77,
+    "Level4": 11.39,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "JUNIORBEES",
+    "ATH": 830.00,
+    "CurrentPrice": 787.83,
+    "Level1": 3.20,
+    "Level2": 8.54,
+    "Level3": 12.76,
+    "Level4": 16.82,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "MID150BEES",
+    "ATH": 247.15,
+    "CurrentPrice": 234.99,
+    "Level1": 2.40,
+    "Level2": 6.25,
+    "Level3": 10.25,
+    "Level4": 14.10,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "MOSMALL250",
+    "ATH": 19.38,
+    "CurrentPrice": 17.71,
+    "Level1": 3.59,
+    "Level2": 7.78,
+    "Level3": 11.76,
+    "Level4": 17.78,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "MOMENTUM50",
+    "ATH": 66.00,
+    "CurrentPrice": 53.81,
+    "Level1": 16.46,
+    "Level2": 18.66,
+    "Level3": 20.75,
+    "Level4": 25.09,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "MON100",
+    "ATH": 354.90,
+    "CurrentPrice": 307.34,
+    "Level1": 2.58,
+    "Level2": 6.88,
+    "Level3": 16.12,
+    "Level4": 23.24,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "MONQ50",
+    "ATH": 471.99,
+    "CurrentPrice": 221.93,
+    "Level1": 8.60,
+    "Level2": 19.51,
+    "Level3": 24.17,
+    "Level4": 26.18,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "MODEFENCE",
+    "ATH": 112.00,
+    "CurrentPrice": 101.40,
+    "Level1": 4.28,
+    "Level2": 9.70,
+    "Level3": 13.30,
+    "Level4": 16.54,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "HNGSNGBEES",
+    "ATH": 579.92,
+    "CurrentPrice": 452.45,
+    "Level1": 9.05,
+    "Level2": 16.42,
+    "Level3": 23.38,
+    "Level4": 30.90,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "GOLDBEES",
+    "ATH": 148.14,
+    "CurrentPrice": 103.78,
+    "Level1": 2.04,
+    "Level2": 4.34,
+    "Level3": 10.93,
+    "Level4": 16.02,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "SILVERBEES",
+    "ATH": 360.00,
+    "CurrentPrice": 147.49,
+    "Level1": 4.50,
+    "Level2": 8.11,
+    "Level3": 18.80,
+    "Level4": 36.72,
+    "RecentPeak": ""
+  }
+]

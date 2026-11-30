@@ -30,7 +30,7 @@ public sealed class JsonETFMasterStore : ITradingRepository
 
         if (etfs is null || etfs.Count == 0)
         {
-            throw new InvalidDataException("ETFMaster.json must contain at least one ETF entry.");
+            throw new InvalidDataException($"{Path.GetFileName(_filePath)} must contain at least one ETF entry.");
         }
 
         HashSet<string> symbols = new(StringComparer.OrdinalIgnoreCase);
@@ -39,7 +39,7 @@ public sealed class JsonETFMasterStore : ITradingRepository
             Validate(etf);
             if (!symbols.Add(etf.ETFName))
             {
-                throw new InvalidDataException($"ETFMaster.json contains duplicate ETF '{etf.ETFName}'.");
+                throw new InvalidDataException($"{Path.GetFileName(_filePath)} contains duplicate ETF '{etf.ETFName}'.");
             }
         }
 

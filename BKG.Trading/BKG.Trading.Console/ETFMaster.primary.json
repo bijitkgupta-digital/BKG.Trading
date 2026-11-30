@@ -78,5 +78,35 @@
     "Level3": 13.30,
     "Level4": 16.54,
     "RecentPeak": ""
+  },
+  {
+    "ETFName": "HNGSNGBEES",
+    "ATH": 579.92,
+    "CurrentPrice": 452.45,
+    "Level1": 9.05,
+    "Level2": 16.42,
+    "Level3": 23.38,
+    "Level4": 30.90,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "GOLDBEES",
+    "ATH": 148.14,
+    "CurrentPrice": 103.78,
+    "Level1": 2.04,
+    "Level2": 4.34,
+    "Level3": 10.93,
+    "Level4": 16.02,
+    "RecentPeak": ""
+  },
+  {
+    "ETFName": "SILVERBEES",
+    "ATH": 360.00,
+    "CurrentPrice": 147.49,
+    "Level1": 4.50,
+    "Level2": 8.11,
+    "Level3": 18.80,
+    "Level4": 36.72,
+    "RecentPeak": ""
   }
 ]
