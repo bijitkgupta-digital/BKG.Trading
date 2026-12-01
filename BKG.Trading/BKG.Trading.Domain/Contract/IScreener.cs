@@ -2,6 +2,6 @@
 {
     public interface IScreener
     {
-        Task<IDictionary<string, decimal>> GetSwingStockListAsync();
+        Task<IEnumerable<string>> GetSwingStockListAsync();
     }
 }

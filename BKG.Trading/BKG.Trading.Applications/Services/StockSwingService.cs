@@ -55,12 +55,7 @@ public sealed class StockSwingService
             (int)(availableMargin / _stockSwingSettings.MinimumFundAllotment),
             _settings.MaximumStockPoolSize - existingHoldings.Count));
 
-        IEnumerable<string> selectedStocks = (await _screener.GetSwingStockListAsync())
-            .Where(x => !existingHoldings.Contains(x.Key))
-            .OrderBy(x => x.Value)
-            .Take(maximumStocksToPurchase)
-            .Select(x => x.Key)
-            .ToList();
+        IEnumerable<string> selectedStocks = (await _screener.GetSwingStockListAsync()).Where(x => !existingHoldings.Contains(x));
 
         if (!selectedStocks.Any())
         {

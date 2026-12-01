@@ -22,6 +22,7 @@ public sealed class TradingSettings
     public string YahooRange { get; set; } = "1d";
     public FyersSettings Fyers { get; set; } = new();
     public TradingViewSettings TradingView { get; set; } = new();
+    public IReadOnlyList<string> SwingStockList { get; init; } = [];
 
     public void Validate()
     {

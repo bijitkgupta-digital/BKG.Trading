@@ -22,7 +22,7 @@ public sealed class TradingViewClient : IScreener
         _logger = logger;
     }
 
-    public async Task<IDictionary<string, decimal>> GetSwingStockListAsync()
+    public async Task<IEnumerable<string>> GetSwingStockListAsync()
     {
         var payload = BuildSwingStocksV2Payload();
 
@@ -35,7 +35,7 @@ public sealed class TradingViewClient : IScreener
         IDictionary<string, decimal> stocks = TopRankedStocks(json);
         _logger?.LogInformation("TradingView screener completed. SelectedCount={SelectedCount}", stocks.Count);
 
-        return stocks;
+        return stocks.OrderByDescending(x => x.Value).Take(_settings.MaximumStockPoolSize).Select(x => x.Key);
     }    
 
     private IDictionary<string, decimal> TopRankedStocks(string json)
