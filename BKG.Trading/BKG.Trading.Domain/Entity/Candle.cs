@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace BKG.Trading.Domain.Entity
+﻿namespace BKG.Trading.Domain.Entity
 {
     public sealed class Candle
     {

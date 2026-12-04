@@ -11,78 +11,41 @@ public sealed class StockSwingService
     private readonly IBroker _broker;
     private readonly ILogger<StockSwingService> _logger;
     private readonly TradingSettings _settings;
-    private readonly StockSwingSettings _stockSwingSettings;
 
     public StockSwingService(
         IScreener screener,
         ILTPProvider ltpProvider,
         IBroker broker,
         ILogger<StockSwingService> logger,
-        TradingSettings settings,
-        StockSwingSettings stockSwingSettings)
+        TradingSettings settings)
     {
         _screener = screener;
         _ltpProvider = ltpProvider;
         _broker = broker;
         _logger = logger;
         _settings = settings;
-        _stockSwingSettings = stockSwingSettings;
     }
 
     public async Task<StockPurchaseResult> PurchaseAsync()
     {
         var purchases = new List<StockPurchaseRecord>();
+
         decimal availableMargin = await _broker.GetAvailableMarginAsync();
-        if (availableMargin < _stockSwingSettings.MinimumFundAllotment)
+        HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        IEnumerable<string> screenedStocksForToday = await _screener.GetSwingStockListAsync();
+        IDictionary<string, KeyValuePair<int, decimal>> finalStockListToPurchase = await AllocateCapital(availableMargin, existingHoldings, screenedStocksForToday);
+
+        if (finalStockListToPurchase.Count == 0)
         {
-            _logger.LogWarning(
-                "Skipping stock swing due to insufficient margin. AvailableMargin={AvailableMargin}, MinimumRequired={MinimumRequired}",
-                availableMargin,
-                _stockSwingSettings.MinimumFundAllotment);
-
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine();
-            Console.WriteLine("Insufficient margin available.");
-            Console.WriteLine("Skipping swing stock purchase process.");
-            Console.ResetColor();
-
             return CreatePurchaseResult(purchases);
         }
 
-        HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int maximumStocksToPurchase = Math.Max(0, Math.Min(
-            (int)(availableMargin / _stockSwingSettings.MinimumFundAllotment),
-            _settings.MaximumStockPoolSize - existingHoldings.Count));
-
-        IEnumerable<string> selectedStocks = (await _screener.GetSwingStockListAsync()).Where(x => !existingHoldings.Contains(x));
-
-        if (!selectedStocks.Any())
-        {
-            _logger.LogWarning("No eligible stocks available after excluding existing holdings.");
-
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine();
-            Console.WriteLine("No eligible stocks available after holding exclusion.");
-            Console.ResetColor();
-
-            return CreatePurchaseResult(purchases);
-        }
-
-        decimal fundAllotmentPerStock = availableMargin / selectedStocks.Count();
-        IDictionary<string, decimal> stockPrices = await _ltpProvider.FetchLTPAsync(selectedStocks);
-        IDictionary<string, int> stockUnits = stockPrices
-            .Where(x => x.Value > 0)
-            .ToDictionary(x => x.Key, x => Math.Max(1, (int)(fundAllotmentPerStock / x.Value)));
-
-        var orderPreview = stockUnits
-            .OrderBy(x => x.Key)
-            .Select(x => new
+        var orderPreview = finalStockListToPurchase.OrderBy(x => x.Key).Select(x => new
             {
                 Symbol = x.Key,
-                Ltp = stockPrices[x.Key],
-                Units = x.Value,
-                CapitalAllocation = stockPrices[x.Key] * x.Value
+                Ltp = x.Value.Value,
+                Units = x.Value.Key,
+                CapitalAllocation = x.Value.Value * x.Value.Key
             });
 
         decimal totalCapitalAllocation = orderPreview.Sum(x => x.CapitalAllocation);
@@ -106,26 +69,41 @@ public sealed class StockSwingService
         Console.WriteLine($"Total Capital Allocation : ₹{totalCapitalAllocation:N2}");
         Console.WriteLine($"Total Available Capital  : ₹{availableMargin:N2}");
         Console.WriteLine("========================================================");
-        Console.WriteLine($"Press ENTER to place {_settings.BuyOrderType.ToUpperInvariant()} orders...");
-        Console.ReadLine();
 
-        _logger.LogInformation("Step=OrderSubmissionStarting OrderCount={OrderCount}", stockUnits.Count);
+        Console.WriteLine();
+        Console.Write($"Place {_settings.BuyOrderType.ToUpperInvariant()} orders? (Y/N): ");
 
-        foreach (var stock in stockUnits.Where(x => x.Value > 0))
+        ConsoleKeyInfo key = Console.ReadKey();
+        Console.WriteLine();
+
+        if (key.Key != ConsoleKey.Y)
         {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("Order placement cancelled by user.");
+            Console.ResetColor();
+            return CreatePurchaseResult(purchases);
+        }
+
+        _logger.LogInformation("Step=OrderSubmissionStarting OrderCount={OrderCount}", finalStockListToPurchase.Count);
+
+        foreach (var stock in finalStockListToPurchase.OrderBy(x => x.Key))
+        {
+            int quantity = stock.Value.Key;
+            decimal ltp = stock.Value.Value;
+
             _logger.LogInformation(
                 "Placing {OrderType} buy order. Symbol={Symbol}, Quantity={Quantity}",
                 _settings.BuyOrderType,
                 stock.Key,
-                stock.Value);
+                quantity);
 
             if (string.Equals(_settings.BuyOrderType, "Market", StringComparison.OrdinalIgnoreCase))
             {
-                await _broker.PlaceMarketBuyOrderAsync(stock.Key, stock.Value);
+                await _broker.PlaceMarketBuyOrderAsync(stock.Key, quantity);
             }
             else
             {
-                await _broker.PlaceLimitBuyOrderAsync(stock.Key, stock.Value, stockPrices[stock.Key]);
+                await _broker.PlaceLimitBuyOrderAsync(stock.Key, quantity, ltp);
             }
 
             await Task.Delay(_settings.BuyOrderPlacementDelayMilliseconds);
@@ -133,8 +111,8 @@ public sealed class StockSwingService
             purchases.Add(new StockPurchaseRecord
             {
                 Symbol = stock.Key,
-                Ltp = stockPrices[stock.Key],
-                UnitsPurchased = stock.Value
+                Ltp = ltp,
+                UnitsPurchased = quantity
             });
         }
 
@@ -149,6 +127,74 @@ public sealed class StockSwingService
         _logger.LogInformation("Stock swing execution finished. OrdersPlaced={OrdersPlaced}", purchases.Count);
 
         return CreatePurchaseResult(purchases);
+    }
+
+    private async Task<IDictionary<string, KeyValuePair<int, decimal>>> AllocateCapital(decimal availableMargin, IEnumerable<string> existingHoldings, IEnumerable<string> screenedStocksForToday)
+    {
+        var finalStockListToPurchase = new Dictionary<string, KeyValuePair<int, decimal>>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> existingHoldingSymbols = existingHoldings.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<string> stocksExcludingHoldings = screenedStocksForToday
+            .Where(symbol => !existingHoldingSymbols.Contains(symbol))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (stocksExcludingHoldings.Count == 0)
+        {
+            _logger.LogWarning("No eligible stocks available after excluding existing holdings.");
+
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine();
+            Console.WriteLine("No eligible stocks available after holding exclusion.");
+            Console.ResetColor();
+
+            return finalStockListToPurchase;
+        }
+
+        IDictionary<string, decimal> stockPrices = await _ltpProvider.FetchLTPAsync(stocksExcludingHoldings);
+        List<KeyValuePair<string, decimal>> eligibleStocks = stockPrices
+            .Where(stock => stock.Value > 0)
+            .OrderBy(stock => stock.Key)
+            .ToList();
+
+        if (eligibleStocks.Count == 0)
+        {
+            _logger.LogWarning("No stock prices available.");
+            return finalStockListToPurchase;
+        }
+
+        decimal capitalPerStock = Math.Min(_settings.PreferredPositionSize, availableMargin / eligibleStocks.Count);
+        foreach (KeyValuePair<string, decimal> stock in eligibleStocks)
+        {
+            int units = (int)(capitalPerStock / stock.Value);
+            if (units > 0)
+            {
+                finalStockListToPurchase.Add(stock.Key, new KeyValuePair<int, decimal>(units, stock.Value));
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Skipping stock because its price exceeds the allocated capital. Symbol={Symbol}, Price={Price}, CapitalPerStock={CapitalPerStock}",
+                    stock.Key,
+                    stock.Value,
+                    capitalPerStock);
+            }
+        }
+
+        if (finalStockListToPurchase.Count == 0)
+        {
+            _logger.LogWarning(
+                "Insufficient margin to purchase whole shares within the per-stock capital limit. AvailableMargin={AvailableMargin}, CapitalPerStock={CapitalPerStock}",
+                availableMargin,
+                capitalPerStock);
+
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine();
+            Console.WriteLine("Insufficient margin to purchase whole shares within the per-stock capital limit.");
+            Console.WriteLine("Skipping swing stock purchase process.");
+            Console.ResetColor();
+        }
+
+        return finalStockListToPurchase;
     }
 
     public async Task<IReadOnlyCollection<SellTargetPlacement>> SetSellTargetAsync(decimal percentage)

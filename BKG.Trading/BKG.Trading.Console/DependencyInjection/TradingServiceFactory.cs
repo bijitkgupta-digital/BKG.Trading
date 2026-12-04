@@ -21,12 +21,6 @@ public sealed class TradingServiceFactory
         KiteAccountSettings accountSettings = accountSection.Get<KiteAccountSettings>() ?? new();
         accountSettings.Validate(accountSection.Key);
 
-        StockSwingSettings stockSwingSettings = new()
-        {
-            MinimumFundAllotment = accountSettings.MinimumFundAllotment
-        };
-        stockSwingSettings.Validate();
-
         ILogger<KiteConnectClient> kiteLogger = loggerFactory.CreateLogger<KiteConnectClient>();
         string etfMasterFileName = $"ETFMaster.{accountSection.Key}.json";
         ITradingRepository etfMasterStore = new JsonETFMasterStore(
@@ -48,14 +42,14 @@ public sealed class TradingServiceFactory
         ServiceCollection services = new();
         services.AddSingleton(loggerFactory);
         services.AddSingleton(settings);
-        services.AddSingleton(stockSwingSettings);
         services.AddSingleton<ITradingRepository>(etfMasterStore);
         services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
         services.AddSingleton(kiteBroker);
         services.AddTransient<ETFAverageService>();
         services.AddTransient<StockSwingService>();
 
-        services.AddHttpClient<IScreener, TradingViewClient>();
+        //services.AddHttpClient<IScreener, TradingViewClient>();
+        services.AddHttpClient<IScreener, YahooClient>();
         await AddLtpProviderAsync(configuration, settings, loggerFactory, services);
 
         return services.BuildServiceProvider();

@@ -6,6 +6,7 @@ public sealed class TradingSettings
 
     public int MaximumStockPoolSize { get; set; } = 10;
     public decimal MinimumEtfMargin { get; set; } = 100m;
+    public decimal PreferredPositionSize { get; set; }
     public string BuyOrderType { get; set; } = "Market";
     public string PriceProvider { get; set; } = "Yahoo";
     public decimal SellTargetPercentage { get; set; } = 1.57m;
@@ -34,6 +35,11 @@ public sealed class TradingSettings
         if (MinimumEtfMargin < 0)
         {
             throw new InvalidOperationException("Trading:MinimumEtfMargin cannot be negative.");
+        }
+
+        if (PreferredPositionSize <= 0)
+        {
+            throw new InvalidOperationException("Trading:PreferredPositionSize must be greater than zero.");
         }
 
         if (!string.Equals(BuyOrderType, "Market", StringComparison.OrdinalIgnoreCase)
