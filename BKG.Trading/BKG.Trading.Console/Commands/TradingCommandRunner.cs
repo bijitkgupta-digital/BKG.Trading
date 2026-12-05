@@ -7,11 +7,7 @@ namespace BKG.Trading.Console.Commands;
 
 public sealed class TradingCommandRunner
 {
-    public async Task RunAsync(
-        TradingCommandOptions options,
-        decimal sellTargetPercentage,
-        IServiceProvider serviceProvider,
-        ILogger<TradingCommandRunner> logger)
+    public async Task RunAsync(TradingCommandOptions options, decimal sellTargetPercentage, IServiceProvider serviceProvider, ILogger<TradingCommandRunner> logger)
     {
         switch (options.Command)
         {
@@ -29,9 +25,7 @@ public sealed class TradingCommandRunner
         }
     }
 
-    private static async Task RunEtfAveragePurchaseAsync(
-        IServiceProvider serviceProvider,
-        ILogger<TradingCommandRunner> logger)
+    private static async Task RunEtfAveragePurchaseAsync(IServiceProvider serviceProvider, ILogger<TradingCommandRunner> logger)
     {
         ETFAverageService purchaseService = serviceProvider.GetRequiredService<ETFAverageService>();
         System.Console.WriteLine();
@@ -57,20 +51,42 @@ public sealed class TradingCommandRunner
         logger.LogInformation("ETF average purchase completed. PurchaseCount={PurchaseCount}", result.Purchases.Count);
     }
 
-    private static async Task RunStockSwingPurchaseAsync(
-        IServiceProvider serviceProvider,
-        ILogger<TradingCommandRunner> logger)
+    private static async Task RunStockSwingPurchaseAsync(IServiceProvider serviceProvider, ILogger<TradingCommandRunner> logger)
     {
         System.Console.WriteLine();
         System.Console.WriteLine("Running Stock Swing Strategy...");
         logger.LogInformation("Starting stock swing strategy execution.");
 
         StockSwingService stockSwingService = serviceProvider.GetRequiredService<StockSwingService>();
-        StockPurchaseResult result = await stockSwingService.PurchaseAsync();
 
-        if (!result.AnyPurchase)
+        var allPurchases = new List<StockPurchaseRecord>();
+        bool anyPurchase = false;
+
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            logger.LogInformation("Running purchase scan {Attempt}/5", attempt);
+
+            StockPurchaseResult result = await stockSwingService.PurchaseAsync();
+
+            if (result.AnyPurchase)
+            {
+                anyPurchase = true;
+                allPurchases.AddRange(result.Purchases);
+            }
+
+            // Wait 10 minutes between runs
+            if (attempt < 5)
+            {
+                logger.LogInformation("Waiting 10 minutes before next scan...");
+
+                await Task.Delay(TimeSpan.FromMinutes(10));
+            }
+        }
+
+        if (!anyPurchase)
         {
             logger.LogInformation("Stock swing finished with no purchases.");
+
             System.Console.ForegroundColor = ConsoleColor.Yellow;
             System.Console.WriteLine();
             System.Console.WriteLine("No Stock purchases triggered today.");
@@ -79,26 +95,25 @@ public sealed class TradingCommandRunner
         }
 
         System.Console.ForegroundColor = ConsoleColor.Green;
+
         System.Console.WriteLine();
         System.Console.WriteLine("Stock Purchase Summary");
-        System.Console.WriteLine("--------------------");
+        System.Console.WriteLine("----------------------");
 
-        foreach (StockPurchaseRecord purchase in result.Purchases)
+        foreach (var purchase in allPurchases)
         {
             System.Console.WriteLine(
                 $"{purchase.Symbol,-10} " +
-                $"Price: {purchase.Ltp:N2} " +
+                $"Price: ₹{purchase.Ltp:N2} " +
                 $"Units: {purchase.UnitsPurchased}");
         }
 
-        logger.LogInformation("Stock swing finished with {PurchaseCount} purchases.", result.Purchases.Count);
+        logger.LogInformation("Stock swing finished with {PurchaseCount} purchases.", allPurchases.Count);
+
         System.Console.ResetColor();
     }
 
-    private static async Task RunStockSwingSellTargetAsync(
-        IServiceProvider serviceProvider,
-        decimal percentage,
-        ILogger<TradingCommandRunner> logger)
+    private static async Task RunStockSwingSellTargetAsync(IServiceProvider serviceProvider, decimal percentage, ILogger<TradingCommandRunner> logger)
     {
         StockSwingService stockSwingService = serviceProvider.GetRequiredService<StockSwingService>();
         System.Console.WriteLine($"Setting sell targets at {percentage.ToString(System.Globalization.CultureInfo.InvariantCulture)}% above average buy price...");

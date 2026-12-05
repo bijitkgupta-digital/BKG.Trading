@@ -4,7 +4,8 @@ public sealed class TradingSettings
 {
     public const decimal MinimumSellMarkupPercentage = 1.57m;
 
-    public int MaximumStockPoolSize { get; set; } = 10;
+    public int MaximumStockPoolSize { get; set; } = 20;
+    public decimal MinimumSwingScore { get; set; } = 80m;
     public decimal MinimumEtfMargin { get; set; } = 100m;
     public decimal PreferredPositionSize { get; set; }
     public string BuyOrderType { get; set; } = "Market";

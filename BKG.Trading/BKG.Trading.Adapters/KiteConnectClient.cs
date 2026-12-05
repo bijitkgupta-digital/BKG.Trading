@@ -495,9 +495,14 @@ public sealed class KiteConnectClient : IBroker
     public async Task<IEnumerable<string>> GetExistingStockHoldings()
     {
         var holdings = await Task.Run(() => _kite.GetHoldings());
+        var positions = await Task.Run(() => _kite.GetPositions());
 
         return holdings
-            .Select(holding => holding.TradingSymbol)
+            .Select(h => h.TradingSymbol)
+            .Concat(
+                positions.Net
+                    .Where(p => p.Quantity > 0)
+                    .Select(p => p.TradingSymbol))
             .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
             .Where(symbol => !_etfSymbols.Contains(symbol))
             .Distinct(StringComparer.OrdinalIgnoreCase)

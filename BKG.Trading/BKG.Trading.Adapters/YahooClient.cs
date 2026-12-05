@@ -69,6 +69,7 @@ namespace BKG.Trading.Adapters
 
             RankedSwingStock[] selectedStocks = rankedStocks
                 .OfType<RankedSwingStock>()
+                .Where(stock => stock.Score >= _settings.MinimumSwingScore)
                 .OrderByDescending(stock => stock.Score)
                 .Take(_settings.MaximumStockPoolSize)
                 .ToArray();
@@ -295,7 +296,6 @@ namespace BKG.Trading.Adapters
             decimal trendStrengthScore = CalculateTrendStrengthScore(ema20, ema50, ema200);
             decimal momentumScore = CalculateMomentumScore(stockCloses);
 
-            // Retain these legacy diagnostic components, but omit them from the new 110-point ranking total.
             decimal rsiScore = CalculateRsiScore(rsi);
             decimal ema200Score = CalculateEma200Score(cmp, ema200);
             decimal totalScore = trendFreshnessScore
@@ -305,7 +305,9 @@ namespace BKG.Trading.Adapters
                 + volumeScore
                 + breakoutScore
                 + trendStrengthScore
-                + momentumScore;
+                + momentumScore
+                + rsiScore
+                + ema200Score;
 
             return (
                 trendFreshnessScore,
@@ -476,7 +478,6 @@ namespace BKG.Trading.Adapters
 
         private static decimal CalculateRsiScore(decimal rsi)
         {
-            // Retained for diagnostics; RSI remains an eligibility filter, not a component of the new total.
             if (rsi >= 60m && rsi <= 65m) return 10m;
             if (rsi >= 55m && rsi < 60m) return 8m;
             if (rsi > 65m && rsi <= 70m) return 6m;
@@ -489,7 +490,6 @@ namespace BKG.Trading.Adapters
             if (ema200 <= 0m)
                 return 0m;
 
-            // Retained for diagnostics; EMA200 remains an eligibility check, not a component of the new total.
             decimal distanceAbove200 = ((cmp - ema200) / ema200) * 100m;
             if (distanceAbove200 >= 5m && distanceAbove200 < 15m) return 10m;
             if (distanceAbove200 >= 15m && distanceAbove200 < 25m) return 7m;
