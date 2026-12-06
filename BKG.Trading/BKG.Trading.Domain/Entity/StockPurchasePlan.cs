@@ -6,5 +6,7 @@ public sealed record StockPurchasePlan(
 {
     public IReadOnlyCollection<RankedSwingStock> RankedStocks { get; init; } = Array.Empty<RankedSwingStock>();
 
+    public IReadOnlyCollection<string> ExistingHoldingSymbols { get; init; } = Array.Empty<string>();
+
     public string? NoPurchaseReason { get; init; }
 }

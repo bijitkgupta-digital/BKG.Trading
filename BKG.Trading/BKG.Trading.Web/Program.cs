@@ -74,10 +74,8 @@ app.MapGet("/", async (HttpContext context, IConfiguration configuration, IMemor
     }
 
     AntiforgeryTokenSet tokens = antiforgery.GetAndStoreTokens(context);
-    string[] accounts = configuration.GetSection("Accounts").GetChildren()
-        .Select(account => account.Key)
-        .OrderBy(account => account, StringComparer.OrdinalIgnoreCase)
-        .ToArray();
+    Dictionary<string, string> accounts = configuration.GetSection("Accounts").GetChildren()
+        .ToDictionary(account => account.Key, account => account["DisplayName"] ?? account.Key, StringComparer.OrdinalIgnoreCase);
 
     return Results.Content(RenderPage(session, accounts, settings, tokens.RequestToken ?? string.Empty), "text/html; charset=utf-8");
 });
@@ -103,10 +101,7 @@ formRoutes.MapPost("/login", async (HttpContext context, IConfiguration configur
         return Results.Redirect("/");
     }
 
-    session.AccountId = account.Key;
-    session.Error = null;
-    session.Notice = null;
-    session.IsLoggingIn = true;
+    long loginAttemptId = session.StartLogin(account.Key);
     logger.LogInformation("Web login started. Account={AccountId}", account.Key);
 
     _ = Task.Run(async () =>
@@ -119,12 +114,12 @@ formRoutes.MapPost("/login", async (HttpContext context, IConfiguration configur
                 settings,
                 account.Key,
                 session.RequestInput);
-            session.SetServiceProvider(provider);
+            session.SetServiceProvider(provider, loginAttemptId);
             logger.LogInformation("Web login completed. Account={AccountId}", account.Key);
         }
         catch (Exception exception)
         {
-            if (!session.IsLoggedOut)
+            if (session.IsCurrentLogin(loginAttemptId))
             {
                 session.IsLoggingIn = false;
                 session.Error = exception.Message;
@@ -133,6 +128,16 @@ formRoutes.MapPost("/login", async (HttpContext context, IConfiguration configur
         }
     });
 
+    return Results.Redirect("/");
+});
+
+formRoutes.MapPost("/login/change-account", async (HttpContext context, IMemoryCache cache, ILogger<Program> logger) =>
+{
+    await context.Session.LoadAsync();
+    TradingWebSession session = GetSession(context, cache);
+    string? accountId = session.AccountId;
+    session.ChangeAccount();
+    logger.LogInformation("Broker login cancelled to change account. PreviousAccount={AccountId}", accountId);
     return Results.Redirect("/");
 });
 
@@ -193,6 +198,8 @@ formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, IL
                 session.IsProgressPanelVisible = false;
                 session.StockPurchasePlan = null;
                 session.StockPreviewExpiresAt = null;
+                session.StockCapitalUsed = 0;
+                session.CompletedStockSymbols.Clear();
                 session.SellTargetOptions = null;
                 session.SellPreviewExpiresAt = null;
                 logger.LogInformation("Web stock swing preview requested. Account={AccountId}", session.AccountId);
@@ -222,15 +229,22 @@ formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, IL
                 StockPurchaseOption option = plan.Options.FirstOrDefault(candidate =>
                     string.Equals(candidate.Symbol, requestedSymbol, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException("The selected symbol is not in the current purchase preview.");
-                session.StockPurchasePlan = new StockPurchasePlan(plan.AvailableMargin, plan.Options
-                    .Where(candidate => !string.Equals(candidate.Symbol, option.Symbol, StringComparison.OrdinalIgnoreCase))
-                    .ToArray())
-                {
-                    RankedStocks = plan.RankedStocks,
-                    NoPurchaseReason = plan.NoPurchaseReason
-                };
                 StockPurchaseResult singleResult = await provider.GetRequiredService<StockSwingService>()
                     .PurchaseAsync(new[] { option });
+                if (singleResult.Purchases.Count > 0)
+                {
+                    session.StockCapitalUsed += option.CapitalAllocation;
+                    session.CompletedStockSymbols.Add(option.Symbol);
+                    session.StockPurchasePlan = new StockPurchasePlan(plan.AvailableMargin, plan.Options
+                        .Where(candidate => !string.Equals(candidate.Symbol, option.Symbol, StringComparison.OrdinalIgnoreCase))
+                        .ToArray())
+                    {
+                        RankedStocks = plan.RankedStocks,
+                        ExistingHoldingSymbols = plan.ExistingHoldingSymbols,
+                        NoPurchaseReason = plan.NoPurchaseReason
+                    };
+                }
+
                 session.Notice = singleResult.Purchases.Count == 0
                     ? $"No order was placed for {option.Symbol}."
                     : $"Buy order placed: {option.Symbol} - {option.UnitsToPurchase} units at {option.Ltp:N2}.";
@@ -256,6 +270,8 @@ formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, IL
                 }
 
                 StockPurchaseResult result = await provider.GetRequiredService<StockSwingService>().PurchaseAsync(plan.Options);
+                session.StockCapitalUsed += result.Purchases.Sum(purchase =>
+                    plan.Options.FirstOrDefault(option => string.Equals(option.Symbol, purchase.Symbol, StringComparison.OrdinalIgnoreCase))?.CapitalAllocation ?? 0m);
                 session.Notice = result.Purchases.Count == 0
                     ? "No stock orders were placed."
                     : "Stock purchase completed: " + string.Join("; ", result.Purchases.Select(purchase => $"{purchase.Symbol} - {purchase.UnitsPurchased} units at {purchase.Ltp:N2}"));
@@ -321,6 +337,8 @@ formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, IL
             case "CancelPreview":
                 session.StockPurchasePlan = null;
                 session.StockPreviewExpiresAt = null;
+                session.StockCapitalUsed = 0;
+                session.CompletedStockSymbols.Clear();
                 session.SellTargetOptions = null;
                 session.SellPreviewExpiresAt = null;
                 session.Notice = "Order preview cancelled. No orders were placed.";
@@ -342,7 +360,7 @@ formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, IL
     return Results.Redirect("/");
 });
 
-formRoutes.MapPost("/logout", async (HttpContext context, IMemoryCache cache, ILogger<Program> logger, TradingSettings settings) =>
+formRoutes.MapPost("/logout", async (HttpContext context, IConfiguration configuration, IMemoryCache cache, ILogger<Program> logger, TradingSettings settings) =>
 {
     await context.Session.LoadAsync();
     TradingWebSession session = GetSession(context, cache);
@@ -359,7 +377,9 @@ formRoutes.MapPost("/logout", async (HttpContext context, IMemoryCache cache, IL
         {
             if (!string.IsNullOrWhiteSpace(accountId))
             {
-                KiteConnectClient.ClearCachedAccessToken(accountId);
+                IConfigurationSection account = configuration.GetSection("Accounts").GetSection(accountId);
+                string tokenFilePrefix = account["TokenFilePrefix"] ?? accountId;
+                KiteConnectClient.ClearCachedAccessToken(tokenFilePrefix);
             }
 
             if (string.Equals(settings.PriceProvider, "Fyers", StringComparison.OrdinalIgnoreCase))
@@ -412,7 +432,7 @@ static TradingWebSession GetSession(HttpContext context, IMemoryCache cache)
     })!;
 }
 
-static string RenderPage(TradingWebSession session, IReadOnlyCollection<string> accounts, TradingSettings settings, string requestToken)
+static string RenderPage(TradingWebSession session, IReadOnlyDictionary<string, string> accounts, TradingSettings settings, string requestToken)
 {
     StringBuilder html = new();
     html.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>BKG Trading</title>");
@@ -433,9 +453,12 @@ static string RenderPage(TradingWebSession session, IReadOnlyCollection<string> 
     }
 
     IServiceProvider? provider = session.GetServiceProvider();
+    string activeAccountName = session.AccountId is not null && accounts.TryGetValue(session.AccountId, out string? configuredName)
+        ? configuredName
+        : session.AccountId ?? string.Empty;
     if (provider is not null)
     {
-        html.Append("<section class=\"card account-bar\"><div><h2>Account: ").Append(Encode(session.AccountId ?? string.Empty)).Append("</h2><p class=\"muted\">Broker session is active.</p></div><form method=\"post\" action=\"/logout\">");
+        html.Append("<section class=\"card account-bar\"><div><h2>Account: ").Append(Encode(activeAccountName)).Append("</h2><p class=\"muted\">Broker session is active.</p></div><form method=\"post\" action=\"/logout\">");
         AppendToken(html, requestToken);
         html.Append("<button class=\"secondary\" type=\"submit\">Log out</button></form></section>");
         html.Append("<section class=\"card\"><h2>Trading actions</h2><p class=\"muted\">Choose an action. Buy and sell orders are reviewed before they are placed.</p><div class=\"actions-grid\"><form class=\"action-card\" method=\"post\" action=\"/action\" data-confirm=\"This runs the ETF purchase strategy and may place market orders. Continue?\">");
@@ -458,7 +481,7 @@ static string RenderPage(TradingWebSession session, IReadOnlyCollection<string> 
     else if (session.IsLoggingIn)
     {
         string? prompt = session.GetLoginPrompt();
-        html.Append("<section class=\"card login-card\"><div class=\"login-heading\"><span class=\"login-status-dot\" aria-hidden=\"true\"></span><div><h2>Connect to ").Append(Encode(session.AccountId ?? string.Empty)).Append("</h2><p class=\"muted\">Complete broker authentication to continue.</p></div></div>");
+        html.Append("<section class=\"card login-card\"><div class=\"login-heading\"><span class=\"login-status-dot\" aria-hidden=\"true\"></span><div><h2>Connect to ").Append(Encode(activeAccountName)).Append("</h2><p class=\"muted\">Complete broker authentication to continue.</p></div></div>");
         if (prompt is null)
         {
             html.Append("<div class=\"login-waiting\"><span class=\"loading-spinner\" aria-hidden=\"true\"></span><span role=\"status\">Preparing broker login...</span></div>");
@@ -479,7 +502,9 @@ static string RenderPage(TradingWebSession session, IReadOnlyCollection<string> 
             html.Append("<label for=\"input\">").Append(requiresAuthCode ? "Authorization code" : "Request token").Append("</label><div class=\"login-input-row\"><input id=\"input\" name=\"input\" type=\"text\" autocomplete=\"off\" placeholder=\"").Append(requiresAuthCode ? "Paste the authorization code" : "Paste the request token").Append("\" required maxlength=\"4096\"><button type=\"submit\">Continue</button></div><p class=\"muted login-footnote\">Your code is sent only to this local trading app.</p></form>");
         }
 
-        html.Append("</section>");
+        html.Append("<form class=\"change-account-form\" method=\"post\" action=\"/login/change-account\">");
+        AppendToken(html, requestToken);
+        html.Append("<button class=\"secondary\" type=\"submit\">Change Account</button></form></section>");
     }
     else
     {
@@ -493,9 +518,9 @@ static string RenderPage(TradingWebSession session, IReadOnlyCollection<string> 
             html.Append("<form class=\"row\" method=\"post\" action=\"/login\">");
             AppendToken(html, requestToken);
             html.Append("<div><label for=\"accountId\">Available account</label><select id=\"accountId\" name=\"accountId\" required>");
-            foreach (string account in accounts)
+            foreach (KeyValuePair<string, string> account in accounts.OrderBy(account => account.Value, StringComparer.OrdinalIgnoreCase))
             {
-                html.Append("<option value=\"").Append(Encode(account)).Append("\"").Append(string.Equals(session.AccountId, account, StringComparison.OrdinalIgnoreCase) ? " selected" : string.Empty).Append(">").Append(Encode(account)).Append("</option>");
+                html.Append("<option value=\"").Append(Encode(account.Key)).Append("\"").Append(string.Equals(session.AccountId, account.Key, StringComparison.OrdinalIgnoreCase) ? " selected" : string.Empty).Append(">").Append(Encode(account.Value)).Append("</option>");
             }
 
             html.Append("</select></div><button type=\"submit\">Login</button></form>");
@@ -516,40 +541,113 @@ static void AppendStockPreview(StringBuilder html, TradingWebSession session, st
         return;
     }
 
-    html.Append("<section class=\"card\"><h2>Stock buy preview</h2>");
-    if (plan.RankedStocks.Count > 0)
+    html.Append("<section class=\"card stock-preview\"><div class=\"preview-heading\"><div><h2>Stock buy preview</h2><p class=\"muted\">Review the ranked list and available buy actions.</p></div><span class=\"preview-badge\">").Append(plan.RankedStocks.Count).Append(" screened</span></div>");
+    if (plan.RankedStocks.Count == 0 && plan.Options.Count == 0)
     {
-        html.Append("<h3>Swing stock ranking breakdown</h3><div class=\"table-scroll\"><table><thead><tr><th>Symbol</th><th>Total</th><th>Fresh</th><th>Pullback</th><th>Rel. strength</th><th>EMA20</th><th>Volume</th><th>Breakout</th><th>Trend</th><th>Momentum</th><th>RSI</th><th>EMA200</th></tr></thead><tbody>");
-        foreach (RankedSwingStock stock in plan.RankedStocks)
-        {
-            html.Append("<tr><td>").Append(Encode(stock.Symbol)).Append("</td><td>").Append(stock.Score.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.TrendFreshnessScore.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.IntradayPullbackScore.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.RelativeStrengthScore.ToString("N2", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.Ema20DistanceScore.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.VolumeScore.ToString("N1", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.BreakoutScore.ToString("N1", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.TrendStrengthScore.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.MomentumScore.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.RsiScore.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(stock.Ema200Score.ToString("N0", CultureInfo.InvariantCulture)).Append("</td></tr>");
-        }
-
-        html.Append("</tbody></table></div>");
+        html.Append("<p class=\"empty-state\">No stocks are available for this scan.</p>");
+        html.Append("</section>");
+        return;
     }
+
+    Dictionary<string, StockPurchaseOption> optionsBySymbol = plan.Options
+        .ToDictionary(option => option.Symbol, StringComparer.OrdinalIgnoreCase);
+    HashSet<string> existingHoldings = plan.ExistingHoldingSymbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
+    HashSet<string> renderedSymbols = new(StringComparer.OrdinalIgnoreCase);
+    decimal availableBefore = Math.Max(0m, plan.AvailableMargin - session.StockCapitalUsed);
+    decimal totalAllocation = plan.Options.Sum(option => option.CapitalAllocation);
+    decimal availableAfter = availableBefore - totalAllocation;
+
+    html.Append("<div class=\"table-scroll\"><table class=\"stock-table\"><thead><tr><th>Symbol</th><th>Total Score</th><th>LTP</th><th>Units</th><th>Fund Allocation</th><th>Action</th></tr></thead><tbody>");
+    foreach (RankedSwingStock stock in plan.RankedStocks)
+    {
+        optionsBySymbol.TryGetValue(stock.Symbol, out StockPurchaseOption? option);
+        AppendStockRow(html, stock, option, existingHoldings.Contains(stock.Symbol), session.CompletedStockSymbols.Contains(stock.Symbol), requestToken, availableBefore);
+        renderedSymbols.Add(stock.Symbol);
+    }
+
+    foreach (StockPurchaseOption option in plan.Options.Where(option => !renderedSymbols.Contains(option.Symbol)))
+    {
+        AppendStockRow(html, null, option, existingHoldings.Contains(option.Symbol), session.CompletedStockSymbols.Contains(option.Symbol), requestToken, availableBefore);
+    }
+
+    html.Append("</tbody><tfoot><tr><th colspan=\"4\">Capital available before remaining orders</th><td>").Append(availableBefore.ToString("N2", CultureInfo.InvariantCulture)).Append("</td><td></td></tr><tr><th colspan=\"4\">Total capital allocation</th><td>").Append(totalAllocation.ToString("N2", CultureInfo.InvariantCulture)).Append("</td><td></td></tr><tr><th colspan=\"4\">Estimated capital after Buy All</th><td>").Append(availableAfter.ToString("N2", CultureInfo.InvariantCulture)).Append("</td><td></td></tr></tfoot></table></div>");
 
     if (plan.Options.Count == 0)
     {
-        html.Append("<p>").Append(Encode(plan.NoPurchaseReason ?? "No eligible stocks were found.")).Append("</p>");
+        html.Append("<p class=\"muted\">There are no eligible stocks to buy in this preview.</p>");
     }
     else
     {
-        html.Append("<p>Available capital: ").Append(plan.AvailableMargin.ToString("N2", CultureInfo.InvariantCulture)).Append("</p><div class=\"table-scroll\"><table><thead><tr><th>Symbol</th><th>Price</th><th>Units</th><th>Capital allocation</th><th>Action</th></tr></thead><tbody>");
-        foreach (StockPurchaseOption option in plan.Options)
-        {
-            html.Append("<tr><td>").Append(Encode(option.Symbol)).Append("</td><td>").Append(option.Ltp.ToString("N2", CultureInfo.InvariantCulture)).Append("</td><td>").Append(option.UnitsToPurchase).Append("</td><td>").Append(option.CapitalAllocation.ToString("N2", CultureInfo.InvariantCulture)).Append("</td><td><form method=\"post\" action=\"/action\" data-confirm=\"Place a buy order for ").Append(Encode(option.Symbol)).Append("?\">");
-            AppendToken(html, requestToken);
-            html.Append("<input type=\"hidden\" name=\"action\" value=\"StockBuyOne\"><input type=\"hidden\" name=\"symbol\" value=\"").Append(Encode(option.Symbol)).Append("\"><button class=\"buy-button\" type=\"submit\">BUY</button></form></td></tr>");
-        }
-
-        html.Append("</tbody></table></div><p><strong>Total: ").Append(plan.Options.Sum(option => option.CapitalAllocation).ToString("N2", CultureInfo.InvariantCulture)).Append("</strong></p><div class=\"actions\"><form method=\"post\" action=\"/action\" data-confirm=\"Place buy orders for all remaining stocks in this preview?\">");
+        string confirmation = BuildBuyConfirmation(plan.Options, availableBefore);
+        html.Append("<div class=\"preview-actions\"><form method=\"post\" action=\"/action\" data-confirm=\"").Append(Encode(confirmation)).Append("\">");
         AppendToken(html, requestToken);
-        html.Append("<input type=\"hidden\" name=\"action\" value=\"StockConfirm\"><button type=\"submit\">Buy All</button></form>");
+        html.Append("<input type=\"hidden\" name=\"action\" value=\"StockConfirm\"><button class=\"buy-all-button\" type=\"submit\">Buy All</button></form>");
         AppendCancelButton(html, requestToken);
-        html.Append("</div>");
+        html.Append("<span class=\"muted\">Buy All submits only the remaining eligible rows above.</span></div>");
     }
 
     html.Append("</section>");
+}
+
+static void AppendStockRow(
+    StringBuilder html,
+    RankedSwingStock? stock,
+    StockPurchaseOption? option,
+    bool isExistingHolding,
+    bool isCompleted,
+    string requestToken,
+    decimal availableBefore)
+{
+    string symbol = stock?.Symbol ?? option?.Symbol ?? string.Empty;
+    html.Append("<tr><td class=\"symbol-cell\">").Append(Encode(symbol)).Append("</td>");
+    html.Append("<td>").Append(stock?.Score.ToString("N0", CultureInfo.InvariantCulture) ?? "—").Append("</td>");
+    html.Append("<td>").Append(option?.Ltp.ToString("N2", CultureInfo.InvariantCulture) ?? "—").Append("</td>");
+    html.Append("<td>").Append(option?.UnitsToPurchase.ToString(CultureInfo.InvariantCulture) ?? "—").Append("</td>");
+    html.Append("<td>").Append(option?.CapitalAllocation.ToString("N2", CultureInfo.InvariantCulture) ?? "—").Append("</td><td class=\"stock-action-cell\">");
+
+    if (isCompleted)
+    {
+        html.Append("<button class=\"buy-button\" type=\"button\" disabled>Bought</button>");
+    }
+    else if (isExistingHolding)
+    {
+        html.Append("<button class=\"holding-button\" type=\"button\" disabled>Existing Holding</button>");
+    }
+    else if (option is not null)
+    {
+        string confirmation = BuildBuyConfirmation(new[] { option }, availableBefore);
+        html.Append("<form method=\"post\" action=\"/action\" data-confirm=\"").Append(Encode(confirmation)).Append("\">");
+        AppendToken(html, requestToken);
+        html.Append("<input type=\"hidden\" name=\"action\" value=\"StockBuyOne\"><input type=\"hidden\" name=\"symbol\" value=\"").Append(Encode(option.Symbol)).Append("\"><button class=\"buy-button\" type=\"submit\">BUY</button></form>");
+    }
+    else
+    {
+        html.Append("<button class=\"holding-button\" type=\"button\" disabled>Unavailable</button>");
+    }
+
+    html.Append("</td></tr>");
+}
+
+static string BuildBuyConfirmation(IEnumerable<StockPurchaseOption> options, decimal availableBefore)
+{
+    StockPurchaseOption[] orderOptions = options.ToArray();
+    decimal allocation = orderOptions.Sum(option => option.CapitalAllocation);
+    StringBuilder message = new();
+    message.Append("Confirm buy order");
+    message.Append(orderOptions.Length == 1 ? ":" : "s:");
+    foreach (StockPurchaseOption option in orderOptions)
+    {
+        message.AppendLine();
+        message.Append($"{option.Symbol}: {option.UnitsToPurchase} units at {option.Ltp:N2}; funds {option.CapitalAllocation:N2}");
+    }
+
+    message.AppendLine();
+    message.Append($"Total funds: {allocation:N2}");
+    message.AppendLine();
+    message.Append($"Available before: {availableBefore:N2}");
+    message.AppendLine();
+    message.Append($"Estimated after purchase: {availableBefore - allocation:N2}");
+    return message.ToString();
 }
 
 static void AppendSellPreview(StringBuilder html, TradingWebSession session, string requestToken)

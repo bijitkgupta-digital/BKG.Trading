@@ -9,6 +9,7 @@ namespace BKG.Trading.Adapters;
 public sealed class KiteConnectClient : IBroker
 {
     private readonly string _accountId;
+    private readonly string _tokenFilePrefix;
     private readonly string _tokenFilePath;
     private readonly HashSet<string> _etfSymbols;
     private readonly Kite _kite;
@@ -25,10 +26,12 @@ public sealed class KiteConnectClient : IBroker
         IEnumerable<string> etfSymbols,
         TradingSettings settings,
         Func<string, string?> promptForInput,
-        ILogger<KiteConnectClient>? logger)
+        ILogger<KiteConnectClient>? logger,
+        string tokenFilePrefix)
     {
         _accountId = accountId;
-        _tokenFilePath = Path.Combine(AppContext.BaseDirectory, $"kite_access_token_{accountId}.txt");
+        _tokenFilePrefix = tokenFilePrefix;
+        _tokenFilePath = GetTokenFilePath(tokenFilePrefix);
         _etfSymbols = etfSymbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
         _apiKey = apiKey;
         _apiSecret = apiSecret;
@@ -44,20 +47,31 @@ public sealed class KiteConnectClient : IBroker
         catch (InvalidOperationException)
         {
             _logger?.LogWarning("Kite session hook setup encountered an invalid operation. Reinitializing session. Account={AccountId}", _accountId);
-            CreateAsync(_accountId, _apiKey, _apiSecret, _etfSymbols, _settings, _promptForInput, _logger).GetAwaiter().GetResult();
+            CreateAsync(_accountId, _apiKey, _apiSecret, _etfSymbols, _settings, _promptForInput, _logger, _tokenFilePrefix).GetAwaiter().GetResult();
         }
     }
 
-    public static void ClearCachedAccessToken(string accountId)
+    public static void ClearCachedAccessToken(string tokenFilePrefix)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
-        if (!accountId.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'))
+        _ = GetTokenFilePath(tokenFilePrefix);
+        foreach (string tokenFilePath in Directory.EnumerateFiles(
+            AppContext.BaseDirectory,
+            $"{tokenFilePrefix}_????????_kitetoken.txt"))
         {
-            throw new ArgumentException("Account ID can contain only letters, numbers, hyphens, and underscores.", nameof(accountId));
+            File.Delete(tokenFilePath);
+        }
+    }
+
+    private static string GetTokenFilePath(string tokenFilePrefix)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenFilePrefix);
+        if (!tokenFilePrefix.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'))
+        {
+            throw new ArgumentException("Token file prefix can contain only letters, numbers, hyphens, and underscores.", nameof(tokenFilePrefix));
         }
 
-        string tokenFilePath = Path.Combine(AppContext.BaseDirectory, $"kite_access_token_{accountId}.txt");
-        File.Delete(tokenFilePath);
+        string fileDate = DateTime.Today.ToString("ddMMyyyy", CultureInfo.InvariantCulture);
+        return Path.Combine(AppContext.BaseDirectory, $"{tokenFilePrefix}_{fileDate}_kitetoken.txt");
     }
 
     public static async Task<KiteConnectClient> CreateAsync(
@@ -67,7 +81,8 @@ public sealed class KiteConnectClient : IBroker
         IEnumerable<string> etfSymbols,
         TradingSettings settings,
         Func<string, string?> promptForInput,
-        ILogger<KiteConnectClient>? logger = null)
+        ILogger<KiteConnectClient>? logger = null,
+        string? tokenFilePrefix = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         ArgumentNullException.ThrowIfNull(etfSymbols);
@@ -78,7 +93,8 @@ public sealed class KiteConnectClient : IBroker
             throw new ArgumentException("Account ID can contain only letters, numbers, hyphens, and underscores.", nameof(accountId));
         }
 
-        var client = new KiteConnectClient(accountId, apiKey, apiSecret, etfSymbols, settings, promptForInput, logger);
+        string effectiveTokenFilePrefix = string.IsNullOrWhiteSpace(tokenFilePrefix) ? accountId : tokenFilePrefix;
+        var client = new KiteConnectClient(accountId, apiKey, apiSecret, etfSymbols, settings, promptForInput, logger, effectiveTokenFilePrefix);
 
         await client.InitializeSessionAsync();
 

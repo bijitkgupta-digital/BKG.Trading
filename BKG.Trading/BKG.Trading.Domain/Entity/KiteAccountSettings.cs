@@ -2,6 +2,8 @@ namespace BKG.Trading.Domain.Entity;
 
 public sealed class KiteAccountSettings
 {
+    public string DisplayName { get; set; } = string.Empty;
+    public string TokenFilePrefix { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
     public string ApiSecret { get; set; } = string.Empty;
     public decimal MinimumFundAllotment { get; set; }

@@ -8,6 +8,7 @@ internal sealed class TradingWebSession : IDisposable
     private readonly object _sync = new();
     private TaskCompletionSource<string>? _pendingInput;
     private bool _loggedOut;
+    private long _loginAttemptId;
 
     public string? AccountId { get; set; }
     public string? LoginPrompt { get; private set; }
@@ -31,6 +32,8 @@ internal sealed class TradingWebSession : IDisposable
     public IReadOnlyCollection<SellTargetOption>? SellTargetOptions { get; set; }
     public DateTimeOffset? SellPreviewExpiresAt { get; set; }
     public decimal SellTargetPercentage { get; set; }
+    public decimal StockCapitalUsed { get; set; }
+    public HashSet<string> CompletedStockSymbols { get; } = new(StringComparer.OrdinalIgnoreCase);
     public bool IsProgressPanelVisible { get; set; }
     public SemaphoreSlim OperationLock { get; } = new(1, 1);
 
@@ -76,12 +79,47 @@ internal sealed class TradingWebSession : IDisposable
         }
     }
 
-    public void SetServiceProvider(IServiceProvider serviceProvider)
+    public long StartLogin(string accountId)
+    {
+        lock (_sync)
+        {
+            AccountId = accountId;
+            Error = null;
+            Notice = null;
+            IsLoggingIn = true;
+            return ++_loginAttemptId;
+        }
+    }
+
+    public bool IsCurrentLogin(long loginAttemptId)
+    {
+        lock (_sync)
+        {
+            return !_loggedOut && IsLoggingIn && _loginAttemptId == loginAttemptId;
+        }
+    }
+
+    public void ChangeAccount()
+    {
+        lock (_sync)
+        {
+            _loginAttemptId++;
+            _pendingInput?.TrySetCanceled();
+            _pendingInput = null;
+            LoginPrompt = null;
+            IsLoggingIn = false;
+            AccountId = null;
+            Error = null;
+            Notice = null;
+        }
+    }
+
+    public void SetServiceProvider(IServiceProvider serviceProvider, long loginAttemptId)
     {
         ArgumentNullException.ThrowIfNull(serviceProvider);
         lock (_sync)
         {
-            if (!_loggedOut)
+            if (!_loggedOut && IsLoggingIn && _loginAttemptId == loginAttemptId)
             {
                 ServiceProvider = serviceProvider;
                 IsLoggingIn = false;
@@ -94,7 +132,7 @@ internal sealed class TradingWebSession : IDisposable
             disposable.Dispose();
         }
 
-        throw new OperationCanceledException("The web session was logged out during broker authentication.");
+        throw new OperationCanceledException("The web session changed accounts during broker authentication.");
     }
 
     public IServiceProvider? GetServiceProvider()
@@ -118,6 +156,8 @@ internal sealed class TradingWebSession : IDisposable
             AccountId = null;
             StockPurchasePlan = null;
             StockPreviewExpiresAt = null;
+            StockCapitalUsed = 0;
+            CompletedStockSymbols.Clear();
             SellTargetOptions = null;
             SellPreviewExpiresAt = null;
             IsProgressPanelVisible = false;

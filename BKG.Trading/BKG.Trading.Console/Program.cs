@@ -19,7 +19,8 @@ internal class Program
         TradingCommandParser parser = new();
         if (!parser.TryParse(args, out options))
         {
-            PrintUsage(settings, configuration.GetSection("Accounts").GetChildren().Select(account => account.Key));
+            PrintUsage(settings, configuration.GetSection("Accounts").GetChildren()
+                .Select(account => new KeyValuePair<string, string>(account.Key, account["DisplayName"] ?? account.Key)));
             return 2;
         }
 
@@ -94,14 +95,14 @@ internal class Program
         });
     }
 
-    private static void PrintUsage(TradingSettings settings, IEnumerable<string> accountIds)
+    private static void PrintUsage(TradingSettings settings, IEnumerable<KeyValuePair<string, string>> accounts)
     {
         Console.WriteLine("Usage:");
         Console.WriteLine("  BKG.Trading.Console etfaverage purchase --account <account-id>");
         Console.WriteLine("  BKG.Trading.Console stockswing purchase --account <account-id>");
         Console.WriteLine($"  BKG.Trading.Console stockswing set-sell-target --account <account-id> [--percentage <percent|NULL>] (default {settings.SellTargetPercentage:N2}%)");
 
-        string configuredAccounts = string.Join(", ", accountIds);
+        string configuredAccounts = string.Join(", ", accounts.Select(account => $"{account.Value} ({account.Key})"));
         Console.WriteLine($"Configured accounts: {(string.IsNullOrWhiteSpace(configuredAccounts) ? "none" : configuredAccounts)}");
     }
 }

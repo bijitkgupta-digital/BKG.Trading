@@ -2,7 +2,7 @@
   "profiles": {
     "BKG.Trading.Console": {
       "commandName": "Project",
-      "commandLineArgs": "stockswing purchase --account primary"
+      "commandLineArgs": "stockswing purchase --account Bijit_Kumar_Gupta"
     }
   }
 }

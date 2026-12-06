@@ -37,6 +37,7 @@ public sealed class StockSwingService
         return new StockPurchasePlan(availableMargin, options)
         {
             RankedStocks = screeningResult.RankedStocks,
+            ExistingHoldingSymbols = existingHoldings.OrderBy(symbol => symbol, StringComparer.OrdinalIgnoreCase).ToArray(),
             NoPurchaseReason = options.Count > 0
                 ? null
                 : screeningResult.Symbols.Count == 0

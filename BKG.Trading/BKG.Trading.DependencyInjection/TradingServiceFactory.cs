@@ -41,6 +41,9 @@ public sealed class TradingServiceFactory
             accountSection.Key,
             etfMaster.Count);
 
+        string tokenFilePrefix = string.IsNullOrWhiteSpace(accountSettings.TokenFilePrefix)
+            ? accountSection.Key
+            : accountSettings.TokenFilePrefix;
         IBroker kiteBroker = await KiteConnectClient.CreateAsync(
             accountSection.Key,
             accountSettings.ApiKey,
@@ -48,7 +51,8 @@ public sealed class TradingServiceFactory
             etfMaster.Select(etf => etf.ETFName),
             settings,
             inputPrompt,
-            kiteLogger);
+            kiteLogger,
+            tokenFilePrefix);
 
         ServiceCollection services = new();
         services.AddSingleton(loggerFactory);

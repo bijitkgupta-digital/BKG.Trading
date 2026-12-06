@@ -246,6 +246,12 @@ button.secondary:hover {
     border-top: 1px solid #e8ecf2;
 }
 
+.change-account-form {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+}
+
 .broker-token-form label {
     margin-bottom: 9px;
 }
@@ -298,6 +304,108 @@ button.buy-button:hover {
 td form {
     display: flex;
     justify-content: flex-start;
+}
+
+.stock-preview {
+    padding: 22px;
+}
+
+.preview-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.preview-heading h2,
+.preview-heading p {
+    margin-top: 0;
+}
+
+.preview-badge {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: #edf2ff;
+    color: #3159c9;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.stock-table {
+    min-width: 720px;
+    margin: 16px 0 0;
+    font-size: 13px;
+}
+
+.stock-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.stock-table tbody tr:hover {
+    background: #f8faff;
+}
+
+.stock-table .symbol-cell {
+    color: #172033;
+    font-weight: 700;
+}
+
+.stock-table tfoot th,
+.stock-table tfoot td {
+    border-top: 1px solid #dfe4ec;
+    background: #f5f7fa;
+    font-weight: 700;
+}
+
+.stock-table tfoot tr:last-child th,
+.stock-table tfoot tr:last-child td {
+    background: #edf2ff;
+    color: #243f8f;
+}
+
+.stock-action-cell form {
+    display: flex;
+    justify-content: flex-start;
+}
+
+button.holding-button,
+button.holding-button:disabled {
+    min-height: 34px;
+    padding: 6px 10px;
+    background: #e8ebf0;
+    color: #526176;
+    cursor: not-allowed;
+    font-size: 12px;
+    opacity: 1;
+}
+
+.preview-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 18px;
+}
+
+button.buy-all-button {
+    min-width: 130px;
+    background: #23804a;
+}
+
+button.buy-all-button:hover {
+    background: #17683a;
+}
+
+.empty-state {
+    margin: 16px 0 0;
+    padding: 18px;
+    border: 1px dashed #c5cede;
+    border-radius: 8px;
+    background: #f8faff;
+    color: #657084;
 }
 
 .notice {
