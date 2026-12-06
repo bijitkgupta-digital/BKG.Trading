@@ -37,6 +37,11 @@ public sealed class FyersClient
         _promptForInput = promptForInput;
     }
 
+    public static void ClearCachedAccessToken()
+    {
+        File.Delete(TokenFilePath);
+    }
+
     public static async Task<FyersClient> CreateAsync(
         string appId,
         string secretKey,

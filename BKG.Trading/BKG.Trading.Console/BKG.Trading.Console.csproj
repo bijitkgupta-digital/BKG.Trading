@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\BKG.Trading.Adapters\BKG.Trading.Adapters.csproj" />
     <ProjectReference Include="..\BKG.Trading.Applications\BKG.Trading.Applications.csproj" />
+    <ProjectReference Include="..\BKG.Trading.DependencyInjection\BKG.Trading.DependencyInjection.csproj" />
     <ProjectReference Include="..\BKG.Trading.Domain\BKG.Trading.Domain.csproj" />
     <ProjectReference Include="..\BKG.Trading.Repository\BKG.Trading.Repository.csproj" />
   </ItemGroup>

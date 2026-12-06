@@ -1,16 +1,15 @@
 using BKG.Trading.Adapters;
+using BKG.Trading.Applications;
 using BKG.Trading.Applications.StockSwing;
-using BKG.Trading.Console.Commands;
 using BKG.Trading.Domain.Contract;
-using BKG.Trading.Domain.Rules.Swing;
 using BKG.Trading.Domain.Entity;
+using BKG.Trading.Domain.Rules.Swing;
 using BKG.Trading.Repository.JSON;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using BKG.Trading.Applications;
 
-namespace BKG.Trading.Console.DependencyInjection;
+namespace BKG.Trading.DependencyInjection;
 
 public sealed class TradingServiceFactory
 {
@@ -18,8 +17,16 @@ public sealed class TradingServiceFactory
         IConfiguration configuration,
         ILoggerFactory loggerFactory,
         TradingSettings settings,
-        string accountId)
+        string accountId,
+        Func<string, string?>? promptForInput = null,
+        Action<IServiceCollection>? configureAdditionalServices = null)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(loggerFactory);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        Func<string, string?> inputPrompt = promptForInput ?? PromptForInput;
+
         IConfigurationSection accountSection = FindAccount(configuration, accountId);
         KiteAccountSettings accountSettings = accountSection.Get<KiteAccountSettings>() ?? new();
         accountSettings.Validate(accountSection.Key);
@@ -40,7 +47,7 @@ public sealed class TradingServiceFactory
             accountSettings.ApiSecret,
             etfMaster.Select(etf => etf.ETFName),
             settings,
-            PromptForInput,
+            inputPrompt,
             kiteLogger);
 
         ServiceCollection services = new();
@@ -51,14 +58,14 @@ public sealed class TradingServiceFactory
         services.AddSingleton(kiteBroker);
         services.AddTransient<ETFAverageService>();
         services.AddTransient<StockSwingService>();
-        services.AddTransient<TradingCommandRunner>();
         services.AddTransient<TechnicalAnalysisBuilder>();
         services.AddTransient<ISwingEligibilityRule, SwingEligibilityRule>();
         services.AddTransient<ISwingScoringEngine, SwingScoringEngine>();
         services.AddTransient<TradingViewEligibilityRule>();
         services.AddHttpClient<YahooMarketDataProvider>();
         services.AddTransient<IScreener, StockSwingScreener>();
-        await AddMarketDataProviderAsync(configuration, settings, loggerFactory, services);
+        await AddMarketDataProviderAsync(configuration, settings, loggerFactory, services, inputPrompt);
+        configureAdditionalServices?.Invoke(services);
 
         return services.BuildServiceProvider();
     }
@@ -80,7 +87,8 @@ public sealed class TradingServiceFactory
         IConfiguration configuration,
         TradingSettings settings,
         ILoggerFactory loggerFactory,
-        IServiceCollection services)
+        IServiceCollection services,
+        Func<string, string?> inputPrompt)
     {
         if (string.Equals(settings.PriceProvider, "Yahoo", StringComparison.OrdinalIgnoreCase))
         {
@@ -101,7 +109,7 @@ public sealed class TradingServiceFactory
             fyersSecretKey,
             fyersRedirectUri,
             settings.Fyers,
-            PromptForInput,
+            inputPrompt,
             fyersLogger);
 
         services.AddSingleton(fyersClient);

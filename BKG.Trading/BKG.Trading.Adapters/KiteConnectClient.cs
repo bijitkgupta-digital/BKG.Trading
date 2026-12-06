@@ -48,6 +48,18 @@ public sealed class KiteConnectClient : IBroker
         }
     }
 
+    public static void ClearCachedAccessToken(string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        if (!accountId.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'))
+        {
+            throw new ArgumentException("Account ID can contain only letters, numbers, hyphens, and underscores.", nameof(accountId));
+        }
+
+        string tokenFilePath = Path.Combine(AppContext.BaseDirectory, $"kite_access_token_{accountId}.txt");
+        File.Delete(tokenFilePath);
+    }
+
     public static async Task<KiteConnectClient> CreateAsync(
         string accountId,
         string apiKey,

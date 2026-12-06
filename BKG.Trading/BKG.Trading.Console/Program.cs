@@ -1,5 +1,5 @@
 using BKG.Trading.Console.Commands;
-using BKG.Trading.Console.DependencyInjection;
+using BKG.Trading.DependencyInjection;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Logging;
 using Microsoft.Extensions.Configuration;
@@ -38,7 +38,8 @@ internal class Program
                 configuration,
                 loggerFactory,
                 settings,
-                options.AccountId);
+                options.AccountId,
+                configureAdditionalServices: services => services.AddTransient<TradingCommandRunner>());
             logger.LogInformation("Selected trading account. Account={AccountId}", options.AccountId);
 
             TradingCommandRunner runner = serviceProvider.GetRequiredService<TradingCommandRunner>();

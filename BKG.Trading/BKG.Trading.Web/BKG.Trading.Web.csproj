@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BKG.Trading.DependencyInjection\BKG.Trading.DependencyInjection.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\BKG.Trading.Console\appsettings.json" Link="trading-appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\BKG.Trading.Console\ETFMaster.*.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
