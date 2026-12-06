@@ -11,18 +11,21 @@ public sealed class TradingViewClient : IScreener
     private readonly HttpClient _httpClient;
     private readonly TradingSettings _settings;
     private readonly ILogger<TradingViewClient> _logger;
+    private readonly TradingViewEligibilityRule _eligibilityRule;
 
     public TradingViewClient(
         HttpClient httpClient,
         TradingSettings settings,
-        ILogger<TradingViewClient> logger)
+        ILogger<TradingViewClient> logger,
+        TradingViewEligibilityRule eligibilityRule)
     {
         _httpClient = httpClient;
         _settings = settings;
         _logger = logger;
+        _eligibilityRule = eligibilityRule;
     }
 
-    public async Task<IEnumerable<string>> GetSwingStockListAsync()
+    public async Task<SwingScreenerResult> GetSwingStockListAsync()
     {
         var payload = BuildSwingStocksV2Payload();
 
@@ -35,7 +38,13 @@ public sealed class TradingViewClient : IScreener
         IDictionary<string, decimal> stocks = TopRankedStocks(json);
         _logger?.LogInformation("TradingView screener completed. SelectedCount={SelectedCount}", stocks.Count);
 
-        return stocks.OrderByDescending(x => x.Value).Take(_settings.MaximumStockPoolSize).Select(x => x.Key);
+        string[] selectedSymbols = stocks
+            .OrderByDescending(x => x.Value)
+            .Take(_settings.MaximumStockPoolSize)
+            .Select(x => x.Key)
+            .ToArray();
+
+        return new SwingScreenerResult(selectedSymbols, Array.Empty<RankedSwingStock>());
     }    
 
     private IDictionary<string, decimal> TopRankedStocks(string json)
@@ -72,61 +81,7 @@ public sealed class TradingViewClient : IScreener
             });
         }
 
-        //Filtering
-        var filteredStocks = stocks
-            .Where(x =>
-                x.ClosePrice.HasValue &&
-                x.Sma20.HasValue &&
-                x.ClosePrice > x.Sma20)
-
-            .Where(x =>
-                x.Sma20.HasValue &&
-                x.Sma50.HasValue &&
-                x.Sma20 > x.Sma50)
-
-            .Where(x =>
-                x.Sma50.HasValue &&
-                x.Sma100.HasValue &&
-                x.Sma50 > x.Sma100)
-
-            .Where(x =>
-                x.Sma100.HasValue &&
-                x.Sma200.HasValue &&
-                x.Sma100 > x.Sma200)
-
-            .Where(x =>
-                x.Rsi.HasValue &&
-                x.Rsi < _settings.TradingView.RsiMaximum)
-
-            .Where(x =>
-            {
-                if (!x.Atr.HasValue || !x.ClosePrice.HasValue)
-                    return false;
-
-                decimal atrPct =
-                    (x.Atr.Value / x.ClosePrice.Value) * 100m;
-
-                return atrPct >= _settings.TradingView.AtrPercentMinimum &&
-                       atrPct <= _settings.TradingView.AtrPercentMaximum;
-            })
-            .Where(x =>
-                x.ChangePercent.HasValue &&
-                x.ChangePercent >= _settings.TradingView.ChangePercentMinimum &&
-                x.ChangePercent <= _settings.TradingView.ChangePercentMaximum)
-
-            .Where(x =>
-            {
-                if (!x.ClosePrice.HasValue ||
-                    !x.Sma200.HasValue)
-                    return false;
-
-                decimal priceAboveSma200Pct =
-                    ((x.ClosePrice.Value - x.Sma200.Value)
-                        / x.Sma200.Value) * 100m;
-
-                return priceAboveSma200Pct >= _settings.TradingView.PriceAboveSma200PercentMinimum &&
-                       priceAboveSma200Pct <= _settings.TradingView.PriceAboveSma200PercentMaximum;
-            });
+        IEnumerable<TradingViewStock> filteredStocks = stocks.Where(_eligibilityRule.IsEligible);
 
         return filteredStocks.ToDictionary(
             x => x.Symbol,

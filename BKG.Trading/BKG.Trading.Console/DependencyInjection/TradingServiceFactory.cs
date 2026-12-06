@@ -1,11 +1,14 @@
 using BKG.Trading.Adapters;
 using BKG.Trading.Applications.StockSwing;
+using BKG.Trading.Console.Commands;
 using BKG.Trading.Domain.Contract;
+using BKG.Trading.Domain.Rules.Swing;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Repository.JSON;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using BKG.Trading.Applications;
 
 namespace BKG.Trading.Console.DependencyInjection;
 
@@ -37,6 +40,7 @@ public sealed class TradingServiceFactory
             accountSettings.ApiSecret,
             etfMaster.Select(etf => etf.ETFName),
             settings,
+            PromptForInput,
             kiteLogger);
 
         ServiceCollection services = new();
@@ -47,10 +51,14 @@ public sealed class TradingServiceFactory
         services.AddSingleton(kiteBroker);
         services.AddTransient<ETFAverageService>();
         services.AddTransient<StockSwingService>();
-
-        //services.AddHttpClient<IScreener, TradingViewClient>();
-        services.AddHttpClient<IScreener, YahooClient>();
-        await AddLtpProviderAsync(configuration, settings, loggerFactory, services);
+        services.AddTransient<TradingCommandRunner>();
+        services.AddTransient<TechnicalAnalysisBuilder>();
+        services.AddTransient<ISwingEligibilityRule, SwingEligibilityRule>();
+        services.AddTransient<ISwingScoringEngine, SwingScoringEngine>();
+        services.AddTransient<TradingViewEligibilityRule>();
+        services.AddHttpClient<YahooMarketDataProvider>();
+        services.AddTransient<IScreener, StockSwingScreener>();
+        await AddMarketDataProviderAsync(configuration, settings, loggerFactory, services);
 
         return services.BuildServiceProvider();
     }
@@ -68,7 +76,7 @@ public sealed class TradingServiceFactory
         return accountSection;
     }
 
-    private static async Task AddLtpProviderAsync(
+    private static async Task AddMarketDataProviderAsync(
         IConfiguration configuration,
         TradingSettings settings,
         ILoggerFactory loggerFactory,
@@ -76,7 +84,7 @@ public sealed class TradingServiceFactory
     {
         if (string.Equals(settings.PriceProvider, "Yahoo", StringComparison.OrdinalIgnoreCase))
         {
-            services.AddHttpClient<ILTPProvider, YahooClient>();
+            services.AddTransient<IMarketDataProvider>(provider => provider.GetRequiredService<YahooMarketDataProvider>());
             return;
         }
 
@@ -88,13 +96,23 @@ public sealed class TradingServiceFactory
             ?? throw new InvalidOperationException("Fyers redirect-URI configuration is missing.");
         ILogger<FyersClient> fyersLogger = loggerFactory.CreateLogger<FyersClient>();
 
-        ILTPProvider fyersProvider = await FyersClient.CreateAsync(
+        FyersClient fyersClient = await FyersClient.CreateAsync(
             fyersClientId,
             fyersSecretKey,
             fyersRedirectUri,
             settings.Fyers,
+            PromptForInput,
             fyersLogger);
 
-        services.AddSingleton(fyersProvider);
+        services.AddSingleton(fyersClient);
+        services.AddTransient<IMarketDataProvider>(provider => new FyersMarketDataProvider(
+            provider.GetRequiredService<FyersClient>(),
+            provider.GetRequiredService<YahooMarketDataProvider>()));
+    }
+
+    private static string? PromptForInput(string prompt)
+    {
+        System.Console.Write(prompt);
+        return System.Console.ReadLine();
     }
 }

@@ -8,18 +8,18 @@ namespace BKG.Trading.Applications.StockSwing;
 public sealed class ETFAverageService
 {
     private readonly ITradingRepository _masterStore;
-    private readonly ILTPProvider _ltpProvider;
+    private readonly IMarketDataProvider _marketDataProvider;
     private readonly IBroker _broker;
     private readonly ILogger<ETFAverageService> _logger;
 
     public ETFAverageService(
         ITradingRepository masterStore,
-        ILTPProvider ltpProvider,
+        IMarketDataProvider marketDataProvider,
         IBroker broker,
         ILogger<ETFAverageService> logger)
     {
         _masterStore = masterStore;
-        _ltpProvider = ltpProvider;
+        _marketDataProvider = marketDataProvider;
         _broker = broker;
         _logger = logger;
     }
@@ -28,7 +28,7 @@ public sealed class ETFAverageService
     {
         IReadOnlyList<ETF> etfs = await _masterStore.LoadETFMasterAsync(cancellationToken);
         HashSet<string> existingHoldings = (await _broker.GetExistingETFHoldings()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IDictionary<string, decimal> prices = await _ltpProvider.FetchLTPAsync(etfs.Select(etf => etf.ETFName));
+        IDictionary<string, decimal> prices = await _marketDataProvider.GetLtpsAsync(etfs.Select(etf => etf.ETFName));
         List<ETFPurchaseRecord> purchases = new();
 
         foreach (ETF etf in etfs)

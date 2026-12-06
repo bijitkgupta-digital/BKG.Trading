@@ -16,6 +16,7 @@ public sealed class KiteConnectClient : IBroker
     private readonly string _apiKey;
     private readonly string _apiSecret;
     private readonly ILogger<KiteConnectClient>? _logger;
+    private readonly Func<string, string?> _promptForInput;
 
     private KiteConnectClient(
         string accountId,
@@ -23,6 +24,7 @@ public sealed class KiteConnectClient : IBroker
         string apiSecret,
         IEnumerable<string> etfSymbols,
         TradingSettings settings,
+        Func<string, string?> promptForInput,
         ILogger<KiteConnectClient>? logger)
     {
         _accountId = accountId;
@@ -31,6 +33,7 @@ public sealed class KiteConnectClient : IBroker
         _apiKey = apiKey;
         _apiSecret = apiSecret;
         _settings = settings;
+        _promptForInput = promptForInput;
         _logger = logger;
 
         _kite = new Kite(apiKey, Debug: settings.KiteDebug);
@@ -41,7 +44,7 @@ public sealed class KiteConnectClient : IBroker
         catch (InvalidOperationException)
         {
             _logger?.LogWarning("Kite session hook setup encountered an invalid operation. Reinitializing session. Account={AccountId}", _accountId);
-            CreateAsync(_accountId, _apiKey, _apiSecret, _etfSymbols, _settings, _logger).GetAwaiter().GetResult();
+            CreateAsync(_accountId, _apiKey, _apiSecret, _etfSymbols, _settings, _promptForInput, _logger).GetAwaiter().GetResult();
         }
     }
 
@@ -51,17 +54,19 @@ public sealed class KiteConnectClient : IBroker
         string apiSecret,
         IEnumerable<string> etfSymbols,
         TradingSettings settings,
+        Func<string, string?> promptForInput,
         ILogger<KiteConnectClient>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         ArgumentNullException.ThrowIfNull(etfSymbols);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(promptForInput);
         if (!accountId.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'))
         {
             throw new ArgumentException("Account ID can contain only letters, numbers, hyphens, and underscores.", nameof(accountId));
         }
 
-        var client = new KiteConnectClient(accountId, apiKey, apiSecret, etfSymbols, settings, logger);
+        var client = new KiteConnectClient(accountId, apiKey, apiSecret, etfSymbols, settings, promptForInput, logger);
 
         await client.InitializeSessionAsync();
 
@@ -93,15 +98,8 @@ public sealed class KiteConnectClient : IBroker
         }
 
         _logger?.LogInformation("Kite access token unavailable for today. Interactive login required.");
-        Console.WriteLine();
-        Console.WriteLine("Open the URL below in a browser:");
-        Console.WriteLine(_kite.GetLoginURL());
-        Console.WriteLine();
-
-        Console.Write("Paste request_token: ");
-
-        string requestToken =
-            Console.ReadLine()?.Trim()
+        string requestToken = _promptForInput(
+            $"{Environment.NewLine}Open the URL below in a browser:{Environment.NewLine}{_kite.GetLoginURL()}{Environment.NewLine}{Environment.NewLine}Paste request_token: ")?.Trim()
             ?? throw new InvalidOperationException(
                 "request_token cannot be empty.");
 
@@ -159,7 +157,6 @@ public sealed class KiteConnectClient : IBroker
         }
 
         _logger?.LogWarning("Kite session expired. Deleted local token cache.");
-        Console.WriteLine("Kite session expired. Login again.");
         throw new InvalidOperationException("Kite session expired. Login again.");
     }
 

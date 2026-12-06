@@ -7,7 +7,7 @@ using System.Globalization;
 
 namespace BKG.Trading.Adapters;
 
-public sealed class FyersClient : ILTPProvider
+public sealed class FyersClient
 {
     private const string TokenFileName = "access_token.txt";
     private static string TokenFilePath => Path.Combine(AppContext.BaseDirectory, TokenFileName);
@@ -17,6 +17,7 @@ public sealed class FyersClient : ILTPProvider
     private readonly string _appId;
     private readonly string _secretKey;
     private readonly string _redirectUri;
+    private readonly Func<string, string?> _promptForInput;
 
     private string _accessToken = string.Empty;
 
@@ -25,6 +26,7 @@ public sealed class FyersClient : ILTPProvider
         string secretKey,
         string redirectUri,
         FyersSettings settings,
+        Func<string, string?> promptForInput,
         ILogger<FyersClient>? logger)
     {
         _settings = settings;
@@ -32,6 +34,7 @@ public sealed class FyersClient : ILTPProvider
         _appId = appId;
         _secretKey = secretKey;
         _redirectUri = redirectUri;
+        _promptForInput = promptForInput;
     }
 
     public static async Task<FyersClient> CreateAsync(
@@ -39,17 +42,19 @@ public sealed class FyersClient : ILTPProvider
         string secretKey,
         string redirectUri,
         FyersSettings settings,
+        Func<string, string?> promptForInput,
         ILogger<FyersClient>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(promptForInput);
         settings.Validate();
 
-        var client = new FyersClient(appId, secretKey, redirectUri, settings, logger);
+        var client = new FyersClient(appId, secretKey, redirectUri, settings, promptForInput, logger);
         await client.AuthenticateAsync();
         return client;
     }
 
-    public async Task<IDictionary<string, decimal>> FetchLTPAsync(IEnumerable<string> symbols)
+    public async Task<IDictionary<string, decimal>> GetLtpsAsync(IEnumerable<string> symbols)
     {
         ArgumentNullException.ThrowIfNull(symbols);
 
@@ -104,9 +109,6 @@ public sealed class FyersClient : ILTPProvider
                 $"Authentication validation failed: {profile?.Item2}");
         }
 
-        Console.WriteLine(
-            $"Connected to FYERS account: {profile.Item1.Name}");
-
         _logger?.LogInformation("FYERS authentication successful for profile {ProfileName}", profile.Item1.Name);
     }
 
@@ -132,10 +134,7 @@ public sealed class FyersClient : ILTPProvider
             _secretKey,
             _redirectUri);
 
-        Console.WriteLine();
-        Console.Write("Paste auth_code from redirected URL: ");
-
-        string authCode = Console.ReadLine()?.Trim()
+        string authCode = _promptForInput("Paste auth_code from redirected URL: ")?.Trim()
             ?? throw new InvalidOperationException(
                 "Auth code cannot be empty.");
 
@@ -208,9 +207,9 @@ public sealed class FyersClient : ILTPProvider
         }
     }
 
-    public async Task<decimal> FetchLTPAsync(string symbol)
+    public async Task<decimal> GetLtpAsync(string symbol)
     {
-        IDictionary<string, decimal> prices = await FetchLTPAsync(new[] { symbol });
+        IDictionary<string, decimal> prices = await GetLtpsAsync(new[] { symbol });
         if (prices.TryGetValue(symbol, out decimal price))
         {
             return price;

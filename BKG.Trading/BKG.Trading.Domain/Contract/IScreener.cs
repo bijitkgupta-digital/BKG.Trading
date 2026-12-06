@@ -1,7 +1,8 @@
-﻿namespace BKG.Trading.Domain.Contract
+﻿using BKG.Trading.Domain.Entity;
+
+namespace BKG.Trading.Domain.Contract;
+
+public interface IScreener
 {
-    public interface IScreener
-    {
-        Task<IEnumerable<string>> GetSwingStockListAsync();
-    }
+    Task<SwingScreenerResult> GetSwingStockListAsync();
 }

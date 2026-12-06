@@ -3,7 +3,9 @@ using BKG.Trading.Console.DependencyInjection;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Logging;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
 
 internal class Program
 {
@@ -39,8 +41,8 @@ internal class Program
                 options.AccountId);
             logger.LogInformation("Selected trading account. Account={AccountId}", options.AccountId);
 
-            TradingCommandRunner runner = new();
-            await runner.RunAsync(options, sellTargetPercentage, serviceProvider, runnerLogger);
+            TradingCommandRunner runner = serviceProvider.GetRequiredService<TradingCommandRunner>();
+            await runner.RunAsync(options, sellTargetPercentage, runnerLogger);
 
             logger.LogInformation("Trading command execution completed successfully. Command={Command}", options.Command);
             return 0;
@@ -86,6 +88,7 @@ internal class Program
                 options.SingleLine = true;
                 options.TimestampFormat = timestampFormat;
             });
+            logging.AddFilter<ConsoleLoggerProvider>((category, level) => false);
             logging.AddProvider(new TextFileLoggerProvider(logDirectoryPath, logFileNamePrefix));
         });
     }

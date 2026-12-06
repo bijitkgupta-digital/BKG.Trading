@@ -7,131 +7,90 @@ namespace BKG.Trading.Applications.StockSwing;
 public sealed class StockSwingService
 {
     private readonly IScreener _screener;
-    private readonly ILTPProvider _ltpProvider;
+    private readonly IMarketDataProvider _marketDataProvider;
     private readonly IBroker _broker;
     private readonly ILogger<StockSwingService> _logger;
     private readonly TradingSettings _settings;
 
     public StockSwingService(
         IScreener screener,
-        ILTPProvider ltpProvider,
+        IMarketDataProvider marketDataProvider,
         IBroker broker,
         ILogger<StockSwingService> logger,
         TradingSettings settings)
     {
         _screener = screener;
-        _ltpProvider = ltpProvider;
+        _marketDataProvider = marketDataProvider;
         _broker = broker;
         _logger = logger;
         _settings = settings;
     }
 
-    public async Task<StockPurchaseResult> PurchaseAsync()
+    public async Task<StockPurchasePlan> GetPurchasePlanAsync()
     {
-        var purchases = new List<StockPurchaseRecord>();
-
         decimal availableMargin = await _broker.GetAvailableMarginAsync();
         HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IEnumerable<string> screenedStocksForToday = await _screener.GetSwingStockListAsync();
-        IDictionary<string, KeyValuePair<int, decimal>> finalStockListToPurchase = await AllocateCapital(availableMargin, existingHoldings, screenedStocksForToday);
+        SwingScreenerResult screeningResult = await _screener.GetSwingStockListAsync();
+        IReadOnlyCollection<StockPurchaseOption> options = await AllocateCapital(availableMargin, existingHoldings, screeningResult.Symbols);
 
-        if (finalStockListToPurchase.Count == 0)
+        return new StockPurchasePlan(availableMargin, options)
         {
-            return CreatePurchaseResult(purchases);
+            RankedStocks = screeningResult.RankedStocks
+        };
+    }
+
+    public async Task<StockPurchaseResult> PurchaseAsync(IReadOnlyCollection<StockPurchaseOption> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        StockPurchaseOption[] orderedOptions = options.OrderBy(option => option.Symbol).ToArray();
+        if (orderedOptions.Any(option => string.IsNullOrWhiteSpace(option.Symbol) || option.UnitsToPurchase <= 0 || option.Ltp <= 0))
+        {
+            throw new ArgumentException("Purchase options must have a symbol, positive unit count, and positive price.", nameof(options));
         }
 
-        var orderPreview = finalStockListToPurchase.OrderBy(x => x.Key).Select(x => new
-            {
-                Symbol = x.Key,
-                Ltp = x.Value.Value,
-                Units = x.Value.Key,
-                CapitalAllocation = x.Value.Value * x.Value.Key
-            });
-
-        decimal totalCapitalAllocation = orderPreview.Sum(x => x.CapitalAllocation);
-
-        Console.WriteLine();
-        Console.WriteLine("========================================================");
-        Console.WriteLine("ORDER PREVIEW");
-        Console.WriteLine("========================================================");
-        Console.WriteLine($"{"SYMBOL",-15} {"LTP",12} {"UNITS",10} {"CAPITAL ALLOCATION",20}");
-
-        foreach (var stock in orderPreview)
+        if (orderedOptions.Select(option => option.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).Count() != orderedOptions.Length)
         {
-            Console.WriteLine(
-                $"{stock.Symbol,-15} " +
-                $"{stock.Ltp,12:N2} " +
-                $"{stock.Units,10} " +
-                $"{stock.CapitalAllocation,20:N2}");
+            throw new ArgumentException("Purchase options cannot contain duplicate symbols.", nameof(options));
         }
 
-        Console.WriteLine("--------------------------------------------------------");
-        Console.WriteLine($"Total Capital Allocation : ₹{totalCapitalAllocation:N2}");
-        Console.WriteLine($"Total Available Capital  : ₹{availableMargin:N2}");
-        Console.WriteLine("========================================================");
+        var purchases = new List<StockPurchaseRecord>();
+        _logger.LogInformation("Step=OrderSubmissionStarting OrderCount={OrderCount}", orderedOptions.Length);
 
-        Console.WriteLine();
-        Console.Write($"Place {_settings.BuyOrderType.ToUpperInvariant()} orders? (Y/N): ");
-
-        ConsoleKeyInfo key = Console.ReadKey();
-        Console.WriteLine();
-
-        if (key.Key != ConsoleKey.Y)
+        foreach (StockPurchaseOption option in orderedOptions)
         {
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine("Order placement cancelled by user.");
-            Console.ResetColor();
-            return CreatePurchaseResult(purchases);
-        }
-
-        _logger.LogInformation("Step=OrderSubmissionStarting OrderCount={OrderCount}", finalStockListToPurchase.Count);
-
-        foreach (var stock in finalStockListToPurchase.OrderBy(x => x.Key))
-        {
-            int quantity = stock.Value.Key;
-            decimal ltp = stock.Value.Value;
-
             _logger.LogInformation(
                 "Placing {OrderType} buy order. Symbol={Symbol}, Quantity={Quantity}",
                 _settings.BuyOrderType,
-                stock.Key,
-                quantity);
+                option.Symbol,
+                option.UnitsToPurchase);
 
             if (string.Equals(_settings.BuyOrderType, "Market", StringComparison.OrdinalIgnoreCase))
             {
-                await _broker.PlaceMarketBuyOrderAsync(stock.Key, quantity);
+                await _broker.PlaceMarketBuyOrderAsync(option.Symbol, option.UnitsToPurchase);
             }
             else
             {
-                await _broker.PlaceLimitBuyOrderAsync(stock.Key, quantity, ltp);
+                await _broker.PlaceLimitBuyOrderAsync(option.Symbol, option.UnitsToPurchase, option.Ltp);
             }
 
             await Task.Delay(_settings.BuyOrderPlacementDelayMilliseconds);
 
             purchases.Add(new StockPurchaseRecord
             {
-                Symbol = stock.Key,
-                Ltp = ltp,
-                UnitsPurchased = quantity
+                Symbol = option.Symbol,
+                Ltp = option.Ltp,
+                UnitsPurchased = option.UnitsToPurchase
             });
         }
 
-        Console.ForegroundColor = ConsoleColor.Green;
-        Console.WriteLine();
-        Console.WriteLine("========================================================");
-        Console.WriteLine("ORDERS PLACED SUCCESSFULLY");
-        Console.WriteLine("========================================================");
-        Console.WriteLine($"Orders Placed : {purchases.Count}");
-        Console.ResetColor();
-
         _logger.LogInformation("Stock swing execution finished. OrdersPlaced={OrdersPlaced}", purchases.Count);
-
         return CreatePurchaseResult(purchases);
     }
 
-    private async Task<IDictionary<string, KeyValuePair<int, decimal>>> AllocateCapital(decimal availableMargin, IEnumerable<string> existingHoldings, IEnumerable<string> screenedStocksForToday)
+    private async Task<IReadOnlyCollection<StockPurchaseOption>> AllocateCapital(decimal availableMargin, IEnumerable<string> existingHoldings, IEnumerable<string> screenedStocksForToday)
     {
-        var finalStockListToPurchase = new Dictionary<string, KeyValuePair<int, decimal>>(StringComparer.OrdinalIgnoreCase);
+        var finalStockListToPurchase = new List<StockPurchaseOption>();
         HashSet<string> existingHoldingSymbols = existingHoldings.ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<string> stocksExcludingHoldings = screenedStocksForToday
             .Where(symbol => !existingHoldingSymbols.Contains(symbol))
@@ -141,16 +100,10 @@ public sealed class StockSwingService
         if (stocksExcludingHoldings.Count == 0)
         {
             _logger.LogWarning("No eligible stocks available after excluding existing holdings.");
-
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine();
-            Console.WriteLine("No eligible stocks available after holding exclusion.");
-            Console.ResetColor();
-
             return finalStockListToPurchase;
         }
 
-        IDictionary<string, decimal> stockPrices = await _ltpProvider.FetchLTPAsync(stocksExcludingHoldings);
+        IDictionary<string, decimal> stockPrices = await _marketDataProvider.GetLtpsAsync(stocksExcludingHoldings);
         List<KeyValuePair<string, decimal>> eligibleStocks = stockPrices
             .Where(stock => stock.Value > 0)
             .OrderBy(stock => stock.Key)
@@ -168,7 +121,11 @@ public sealed class StockSwingService
             int units = (int)(capitalPerStock / stock.Value);
             if (units > 0)
             {
-                finalStockListToPurchase.Add(stock.Key, new KeyValuePair<int, decimal>(units, stock.Value));
+                finalStockListToPurchase.Add(new StockPurchaseOption(
+                    stock.Key,
+                    stock.Value,
+                    units,
+                    stock.Value * units));
             }
             else
             {
@@ -186,18 +143,12 @@ public sealed class StockSwingService
                 "Insufficient margin to purchase whole shares within the per-stock capital limit. AvailableMargin={AvailableMargin}, CapitalPerStock={CapitalPerStock}",
                 availableMargin,
                 capitalPerStock);
-
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine();
-            Console.WriteLine("Insufficient margin to purchase whole shares within the per-stock capital limit.");
-            Console.WriteLine("Skipping swing stock purchase process.");
-            Console.ResetColor();
         }
 
         return finalStockListToPurchase;
     }
 
-    public async Task<IReadOnlyCollection<SellTargetPlacement>> SetSellTargetAsync(decimal percentage)
+    public async Task<IReadOnlyCollection<SellTargetOption>> GetSellTargetOptionsAsync(decimal percentage)
     {
         if (percentage < TradingSettings.MinimumSellMarkupPercentage)
         {
@@ -211,20 +162,12 @@ public sealed class StockSwingService
         Dictionary<string, ActiveSellTarget> activeTargetsBySymbol = activeSellTargets
             .GroupBy(target => target.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        var proposedTargets = new List<(PositionedStock Position, decimal TargetPrice, string OrderType)>();
-
-        Console.WriteLine();
-        Console.WriteLine("Positioned Stocks and Sell Target Preview");
-        Console.WriteLine("-----------------------------------------------------------------------------------------------");
-        Console.WriteLine($"{"SYMBOL",-14} {"UNITS",8} {"AVERAGE",12} {"CURRENT",12} {"SELL PRICE",12}  COMMENT");
-        Console.WriteLine("-----------------------------------------------------------------------------------------------");
+        var proposedTargets = new List<SellTargetOption>();
 
         foreach (PositionedStock position in positions.Where(x => x.Quantity > 0).OrderBy(x => x.Symbol))
         {
             if (activeTargetsBySymbol.TryGetValue(position.Symbol, out ActiveSellTarget? activeTarget))
             {
-                Console.WriteLine(
-                    $"{position.Symbol,-14} {position.Quantity,8:N0} {position.AveragePrice,12:N2} {position.LastPrice,12:N2} {activeTarget.SellPrice,12:N2}  Existing GTT");
                 _logger.LogDebug(
                     "Skipping sell-target placement because an active sell GTT already exists. Symbol={Symbol}, TriggerId={TriggerId}, SellPrice={SellPrice}",
                     position.Symbol,
@@ -235,8 +178,6 @@ public sealed class StockSwingService
 
             if (position.AveragePrice <= 0 || position.LastPrice <= 0)
             {
-                Console.WriteLine(
-                    $"{position.Symbol,-14} {position.Quantity,8:N0} {position.AveragePrice,12:N2} {position.LastPrice,12:N2} {"-",12}  Invalid Price");
                 _logger.LogWarning(
                     "Skipping sell target due to invalid position prices. Symbol={Symbol}, AveragePrice={AveragePrice}, CurrentPrice={CurrentPrice}",
                     position.Symbol,
@@ -248,49 +189,59 @@ public sealed class StockSwingService
             decimal unroundedTarget = position.AveragePrice * (1 + percentage / 100m);
             decimal sellTargetPrice = Math.Ceiling(unroundedTarget / _settings.SellPriceTickSize)
                 * _settings.SellPriceTickSize;
-            string orderType = sellTargetPrice <= position.LastPrice ? "Market Sell" : "New GTT";
-            proposedTargets.Add((position, sellTargetPrice, orderType));
-
-            Console.WriteLine(
-                $"{position.Symbol,-14} {position.Quantity,8:N0} {position.AveragePrice,12:N2} {position.LastPrice,12:N2} {sellTargetPrice,12:N2}  {orderType}");
+            bool isMarketSell = sellTargetPrice <= position.LastPrice;
+            proposedTargets.Add(new SellTargetOption(position, sellTargetPrice, isMarketSell));
         }
 
-        Console.WriteLine("-----------------------------------------------------------------------------------------------");
         if (proposedTargets.Count == 0)
         {
-            Console.WriteLine("No new sell orders to place.");
             _logger.LogInformation("No sell-target orders available for placement. Percentage={Percentage}", percentage);
-            return Array.Empty<SellTargetPlacement>();
         }
 
-        Console.WriteLine($"Place {proposedTargets.Count} sell order(s) at {percentage:N2}% target? Type Y to confirm: ");
-        string? confirmation = Console.ReadLine();
-        if (!string.Equals(confirmation?.Trim(), "Y", StringComparison.OrdinalIgnoreCase))
+        return proposedTargets;
+    }
+
+    public async Task<IReadOnlyCollection<SellTargetPlacement>> SetSellTargetAsync(IReadOnlyCollection<SellTargetOption> options, decimal percentage)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (percentage < TradingSettings.MinimumSellMarkupPercentage)
         {
-            _logger.LogInformation("Sell-target placement cancelled by user. ProposedOrderCount={OrderCount}", proposedTargets.Count);
-            Console.WriteLine("Sell-target placement cancelled; no orders were placed.");
-            return Array.Empty<SellTargetPlacement>();
+            throw new ArgumentOutOfRangeException(
+                nameof(percentage),
+                $"Sell target percentage must be at least {TradingSettings.MinimumSellMarkupPercentage:N2}%.");
         }
 
+        HashSet<string> activeTargetSymbols = (await _broker.GetActiveSellTargetsAsync())
+            .Select(target => target.Symbol)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var placements = new List<SellTargetPlacement>();
-        foreach ((PositionedStock position, decimal sellTargetPrice, string orderType) in proposedTargets)
+
+        foreach (SellTargetOption option in options)
         {
-            string orderId;
-            if (orderType == "Market Sell")
+            PositionedStock position = option.Position;
+            if (string.IsNullOrWhiteSpace(position.Symbol)
+                || position.Quantity <= 0
+                || option.SellTargetPrice <= 0)
             {
-                orderId = await _broker.PlaceMarketSellOrderAsync(position);
+                throw new ArgumentException("Sell-target options must have a symbol, positive quantity, and positive target price.", nameof(options));
             }
-            else
+
+            if (!activeTargetSymbols.Add(position.Symbol))
             {
-                orderId = await _broker.PlaceSellGttAsync(position, sellTargetPrice);
+                _logger.LogWarning("Skipping sell-target placement because an active sell GTT already exists. Symbol={Symbol}", position.Symbol);
+                continue;
             }
+
+            string orderId = option.IsMarketSell
+                ? await _broker.PlaceMarketSellOrderAsync(position)
+                : await _broker.PlaceSellGttAsync(position, option.SellTargetPrice);
 
             placements.Add(new SellTargetPlacement(
                 position.Symbol,
                 position.Quantity,
                 position.AveragePrice,
-                sellTargetPrice,
-                orderType,
+                option.SellTargetPrice,
+                option.OrderType,
                 orderId));
 
             _logger.LogInformation(
@@ -299,9 +250,9 @@ public sealed class StockSwingService
                 position.Quantity,
                 position.AveragePrice,
                 position.LastPrice,
-                sellTargetPrice,
+                option.SellTargetPrice,
                 percentage,
-                orderType,
+                option.OrderType,
                 orderId);
         }
 
