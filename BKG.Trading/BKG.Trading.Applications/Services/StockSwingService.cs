@@ -31,11 +31,17 @@ public sealed class StockSwingService
         decimal availableMargin = await _broker.GetAvailableMarginAsync();
         HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         SwingScreenerResult screeningResult = await _screener.GetSwingStockListAsync();
-        IReadOnlyCollection<StockPurchaseOption> options = await AllocateCapital(availableMargin, existingHoldings, screeningResult.Symbols);
+        (IReadOnlyCollection<StockPurchaseOption> options, string? allocationReason) =
+            await AllocateCapital(availableMargin, existingHoldings, screeningResult.Symbols);
 
         return new StockPurchasePlan(availableMargin, options)
         {
-            RankedStocks = screeningResult.RankedStocks
+            RankedStocks = screeningResult.RankedStocks,
+            NoPurchaseReason = options.Count > 0
+                ? null
+                : screeningResult.Symbols.Count == 0
+                    ? screeningResult.NoSelectionReason ?? "The screener did not select any stocks."
+                    : allocationReason ?? screeningResult.NoSelectionReason
         };
     }
 
@@ -88,7 +94,7 @@ public sealed class StockSwingService
         return CreatePurchaseResult(purchases);
     }
 
-    private async Task<IReadOnlyCollection<StockPurchaseOption>> AllocateCapital(decimal availableMargin, IEnumerable<string> existingHoldings, IEnumerable<string> screenedStocksForToday)
+    private async Task<(IReadOnlyCollection<StockPurchaseOption> Options, string? Reason)> AllocateCapital(decimal availableMargin, IEnumerable<string> existingHoldings, IEnumerable<string> screenedStocksForToday)
     {
         var finalStockListToPurchase = new List<StockPurchaseOption>();
         HashSet<string> existingHoldingSymbols = existingHoldings.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -99,8 +105,9 @@ public sealed class StockSwingService
 
         if (stocksExcludingHoldings.Count == 0)
         {
-            _logger.LogWarning("No eligible stocks available after excluding existing holdings.");
-            return finalStockListToPurchase;
+            const string reason = "All screened stocks are already in existing holdings, or the screener returned no stocks.";
+            _logger.LogWarning("No eligible stocks available after excluding existing holdings. Reason={Reason}", reason);
+            return (finalStockListToPurchase, reason);
         }
 
         IDictionary<string, decimal> stockPrices = await _marketDataProvider.GetLtpsAsync(stocksExcludingHoldings);
@@ -111,8 +118,9 @@ public sealed class StockSwingService
 
         if (eligibleStocks.Count == 0)
         {
-            _logger.LogWarning("No stock prices available.");
-            return finalStockListToPurchase;
+            const string reason = "No valid live prices were returned for screened stocks.";
+            _logger.LogWarning("No stock prices available. Reason={Reason}", reason);
+            return (finalStockListToPurchase, reason);
         }
 
         decimal capitalPerStock = Math.Min(_settings.PreferredPositionSize, availableMargin / eligibleStocks.Count);
@@ -139,13 +147,16 @@ public sealed class StockSwingService
 
         if (finalStockListToPurchase.Count == 0)
         {
+            const string reason = "Available capital is insufficient to buy at least one whole share at the allocated per-stock amount.";
             _logger.LogWarning(
-                "Insufficient margin to purchase whole shares within the per-stock capital limit. AvailableMargin={AvailableMargin}, CapitalPerStock={CapitalPerStock}",
+                "Insufficient margin to purchase whole shares within the per-stock capital limit. AvailableMargin={AvailableMargin}, CapitalPerStock={CapitalPerStock}, Reason={Reason}",
                 availableMargin,
-                capitalPerStock);
+                capitalPerStock,
+                reason);
+            return (finalStockListToPurchase, reason);
         }
 
-        return finalStockListToPurchase;
+        return (finalStockListToPurchase, null);
     }
 
     public async Task<IReadOnlyCollection<SellTargetOption>> GetSellTargetOptionsAsync(decimal percentage)

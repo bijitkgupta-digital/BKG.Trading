@@ -76,6 +76,7 @@ public sealed class TradingCommandRunner
             if (plan.Options.Count == 0)
             {
                 System.Console.WriteLine("No eligible stock purchases are available.");
+                System.Console.WriteLine($"Reason: {plan.NoPurchaseReason ?? "No purchase options were generated."}");
             }
             else
             {

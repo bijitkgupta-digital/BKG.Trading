@@ -44,7 +44,11 @@ public sealed class TradingViewClient : IScreener
             .Select(x => x.Key)
             .ToArray();
 
-        return new SwingScreenerResult(selectedSymbols, Array.Empty<RankedSwingStock>());
+        string? noSelectionReason = selectedSymbols.Length == 0
+            ? "No stock matched the configured TradingView filters."
+            : null;
+
+        return new SwingScreenerResult(selectedSymbols, Array.Empty<RankedSwingStock>(), noSelectionReason);
     }    
 
     private IDictionary<string, decimal> TopRankedStocks(string json)

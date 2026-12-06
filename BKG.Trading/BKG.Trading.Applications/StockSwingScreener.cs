@@ -35,9 +35,9 @@ public sealed class StockSwingScreener : IScreener
         IReadOnlyList<Candle> benchmarkCandles = await _marketDataProvider.GetHistoryAsync("^NSEI");
         IReadOnlyList<decimal> benchmarkCloses = benchmarkCandles.Select(candle => candle.Close).ToList();
         RankedSwingStock?[] rankedStocks = await Task.WhenAll(_settings.SwingStockList.Select(symbol => GetRankedSwingStockAsync(symbol, benchmarkCloses)));
+        RankedSwingStock[] eligibleStocks = rankedStocks.OfType<RankedSwingStock>().ToArray();
 
-        RankedSwingStock[] selectedStocks = rankedStocks
-            .OfType<RankedSwingStock>()
+        RankedSwingStock[] selectedStocks = eligibleStocks
             .Where(stock => stock.Score >= _settings.MinimumSwingScore)
             .OrderByDescending(stock => stock.Score)
             .Take(_settings.MaximumStockPoolSize)
@@ -62,9 +62,16 @@ public sealed class StockSwingScreener : IScreener
         }
 
         _logger.LogInformation("Swing stock ranking completed. SelectedStockCount={SelectedStockCount}", selectedStocks.Length);
+        string? noSelectionReason = selectedStocks.Length > 0
+            ? null
+            : eligibleStocks.Length == 0
+                ? "No configured stock had sufficient history and met all swing eligibility criteria."
+                : $"No eligible stock reached the minimum swing score of {_settings.MinimumSwingScore:N2}.";
+
         return new SwingScreenerResult(
             selectedStocks.Select(stock => stock.Symbol).ToArray(),
-            selectedStocks);
+            selectedStocks,
+            noSelectionReason);
     }
 
     private async Task<RankedSwingStock?> GetRankedSwingStockAsync(string symbol, IReadOnlyList<decimal> benchmarkCloses)
