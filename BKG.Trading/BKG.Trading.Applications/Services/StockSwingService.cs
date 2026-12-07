@@ -31,16 +31,20 @@ public sealed class StockSwingService
         decimal availableMargin = await _broker.GetAvailableMarginAsync();
         HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         SwingScreenerResult screeningResult = await _screener.GetSwingStockListAsync();
-        (IReadOnlyCollection<StockPurchaseOption> options, string? allocationReason) =
-            await AllocateCapital(availableMargin, existingHoldings, screeningResult.Symbols);
+        (IReadOnlyCollection<StockPurchaseOption> options, IReadOnlyCollection<StockPurchasePreview> previews, string? allocationReason) =
+            await AllocateCapital(
+                availableMargin,
+                existingHoldings,
+                screeningResult.Symbols.Concat(screeningResult.RankedStocks.Select(stock => stock.Symbol)));
 
         return new StockPurchasePlan(availableMargin, options)
         {
             RankedStocks = screeningResult.RankedStocks,
+            PurchasePreviews = previews,
             ExistingHoldingSymbols = existingHoldings.OrderBy(symbol => symbol, StringComparer.OrdinalIgnoreCase).ToArray(),
             NoPurchaseReason = options.Count > 0
                 ? null
-                : screeningResult.Symbols.Count == 0
+                : screeningResult.Symbols.Count == 0 && screeningResult.RankedStocks.Count == 0
                     ? screeningResult.NoSelectionReason ?? "The screener did not select any stocks."
                     : allocationReason ?? screeningResult.NoSelectionReason
         };
@@ -95,69 +99,80 @@ public sealed class StockSwingService
         return CreatePurchaseResult(purchases);
     }
 
-    private async Task<(IReadOnlyCollection<StockPurchaseOption> Options, string? Reason)> AllocateCapital(decimal availableMargin, IEnumerable<string> existingHoldings, IEnumerable<string> screenedStocksForToday)
+    private async Task<(IReadOnlyCollection<StockPurchaseOption> Options, IReadOnlyCollection<StockPurchasePreview> Previews, string? Reason)> AllocateCapital(
+        decimal availableMargin,
+        IEnumerable<string> existingHoldings,
+        IEnumerable<string> screenedStocksForToday)
     {
-        var finalStockListToPurchase = new List<StockPurchaseOption>();
+        List<StockPurchaseOption> options = new();
+        List<StockPurchasePreview> previews = new();
         HashSet<string> existingHoldingSymbols = existingHoldings.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        List<string> stocksExcludingHoldings = screenedStocksForToday
-            .Where(symbol => !existingHoldingSymbols.Contains(symbol))
+        string[] screenedSymbols = screenedStocksForToday
+            .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+            .ToArray();
 
-        if (stocksExcludingHoldings.Count == 0)
+        if (screenedSymbols.Length == 0)
         {
-            const string reason = "All screened stocks are already in existing holdings, or the screener returned no stocks.";
-            _logger.LogWarning("No eligible stocks available after excluding existing holdings. Reason={Reason}", reason);
-            return (finalStockListToPurchase, reason);
+            return (options, previews, "The screener did not select any stocks.");
         }
 
-        IDictionary<string, decimal> stockPrices = await _marketDataProvider.GetLtpsAsync(stocksExcludingHoldings);
-        List<KeyValuePair<string, decimal>> eligibleStocks = stockPrices
-            .Where(stock => stock.Value > 0)
-            .OrderBy(stock => stock.Key)
-            .ToList();
-
-        if (eligibleStocks.Count == 0)
+        IDictionary<string, decimal> stockPrices = await _marketDataProvider.GetLtpsAsync(screenedSymbols);
+        Dictionary<string, decimal> pricesBySymbol = new(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, decimal> stockPrice in stockPrices)
         {
-            const string reason = "No valid live prices were returned for screened stocks.";
-            _logger.LogWarning("No stock prices available. Reason={Reason}", reason);
-            return (finalStockListToPurchase, reason);
+            pricesBySymbol[stockPrice.Key] = stockPrice.Value;
         }
 
-        decimal capitalPerStock = Math.Min(_settings.PreferredPositionSize, availableMargin / eligibleStocks.Count);
-        foreach (KeyValuePair<string, decimal> stock in eligibleStocks)
+        int eligibleStockCount = screenedSymbols.Count(symbol =>
+            !existingHoldingSymbols.Contains(symbol)
+            && pricesBySymbol.TryGetValue(symbol, out decimal price)
+            && price > 0);
+        decimal capitalPerStock = eligibleStockCount == 0
+            ? 0m
+            : Math.Max(0m, Math.Min(_settings.PreferredPositionSize, availableMargin / eligibleStockCount));
+
+        foreach (string symbol in screenedSymbols)
         {
-            int units = (int)(capitalPerStock / stock.Value);
-            if (units > 0)
+            bool hasValidPrice = pricesBySymbol.TryGetValue(symbol, out decimal price) && price > 0;
+            decimal? suggestedLtp = hasValidPrice ? price : null;
+            int? suggestedUnits = hasValidPrice ? (int)(capitalPerStock / price) : null;
+            decimal? suggestedAllocation = hasValidPrice ? price * suggestedUnits : null;
+            string? disabledReason = null;
+
+            if (existingHoldingSymbols.Contains(symbol))
             {
-                finalStockListToPurchase.Add(new StockPurchaseOption(
-                    stock.Key,
-                    stock.Value,
-                    units,
-                    stock.Value * units));
+                disabledReason = "Already held in your account.";
+            }
+            else if (!hasValidPrice)
+            {
+                disabledReason = "No valid live price was returned.";
+            }
+            else if (suggestedUnits == 0)
+            {
+                disabledReason = "Price exceeds the available per-stock allocation.";
+                _logger.LogWarning(
+                    "Skipping stock because its price exceeds the allocated capital. Symbol={Symbol}, Price={Price}, CapitalPerStock={CapitalPerStock}",
+                    symbol,
+                    price,
+                    capitalPerStock);
             }
             else
             {
-                _logger.LogWarning(
-                    "Skipping stock because its price exceeds the allocated capital. Symbol={Symbol}, Price={Price}, CapitalPerStock={CapitalPerStock}",
-                    stock.Key,
-                    stock.Value,
-                    capitalPerStock);
+                options.Add(new StockPurchaseOption(symbol, price, suggestedUnits!.Value, suggestedAllocation!.Value));
             }
+
+            previews.Add(new StockPurchasePreview(symbol, suggestedLtp, suggestedUnits, suggestedAllocation, disabledReason));
         }
 
-        if (finalStockListToPurchase.Count == 0)
-        {
-            const string reason = "Available capital is insufficient to buy at least one whole share at the allocated per-stock amount.";
-            _logger.LogWarning(
-                "Insufficient margin to purchase whole shares within the per-stock capital limit. AvailableMargin={AvailableMargin}, CapitalPerStock={CapitalPerStock}, Reason={Reason}",
-                availableMargin,
-                capitalPerStock,
-                reason);
-            return (finalStockListToPurchase, reason);
-        }
+        string? reason = options.Count > 0
+            ? null
+            : string.Join(" ", previews
+                .Select(preview => preview.DisabledReason)
+                .Where(disabledReason => !string.IsNullOrWhiteSpace(disabledReason))
+                .Distinct(StringComparer.Ordinal));
 
-        return (finalStockListToPurchase, null);
+        return (options, previews, reason);
     }
 
     public async Task<IReadOnlyCollection<SellTargetOption>> GetSellTargetOptionsAsync(decimal percentage)
