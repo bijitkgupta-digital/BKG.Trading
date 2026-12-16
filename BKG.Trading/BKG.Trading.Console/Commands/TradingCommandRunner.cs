@@ -1,4 +1,4 @@
-using BKG.Trading.Applications.StockSwing;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entity;
 using Microsoft.Extensions.Logging;
 
@@ -6,13 +6,11 @@ namespace BKG.Trading.Console.Commands;
 
 public sealed class TradingCommandRunner
 {
-    private readonly ETFAverageService _etfAverageService;
-    private readonly StockSwingService _stockSwingService;
+    private readonly ITradingApplicationFacade _facade;
 
-    public TradingCommandRunner(ETFAverageService etfAverageService, StockSwingService stockSwingService)
+    public TradingCommandRunner(ITradingApplicationFacade facade)
     {
-        _etfAverageService = etfAverageService;
-        _stockSwingService = stockSwingService;
+        _facade = facade;
     }
 
     public async Task RunAsync(TradingCommandOptions options, decimal sellTargetPercentage, ILogger<TradingCommandRunner> logger)
@@ -20,26 +18,26 @@ public sealed class TradingCommandRunner
         switch (options.Command)
         {
             case TradingCommand.EtfAveragePurchase:
-                await RunEtfAveragePurchaseAsync(logger);
+                await RunEtfAveragePurchaseAsync(options.AccountId, logger);
                 break;
             case TradingCommand.StockSwingPurchase:
-                await RunStockSwingPurchaseAsync(logger);
+                await RunStockSwingPurchaseAsync(options.AccountId, logger);
                 break;
             case TradingCommand.StockSwingSetSellTarget:
-                await RunStockSwingSellTargetAsync(sellTargetPercentage, logger);
+                await RunStockSwingSellTargetAsync(options.AccountId, sellTargetPercentage, logger);
                 break;
             default:
                 throw new InvalidOperationException($"Unsupported command '{options.Command}'.");
         }
     }
 
-    private async Task RunEtfAveragePurchaseAsync(ILogger<TradingCommandRunner> logger)
+    private async Task RunEtfAveragePurchaseAsync(string accountId, ILogger<TradingCommandRunner> logger)
     {
         System.Console.WriteLine();
         System.Console.WriteLine("Running ETF average purchase...");
         logger.LogInformation("Starting ETF average purchase.");
 
-        ETFPurchaseResult result = await _etfAverageService.PurchaseAsync();
+        ETFPurchaseResult result = await _facade.PurchaseETFAsync(accountId);
         if (!result.AnyPurchase)
         {
             System.Console.WriteLine("No ETF purchase levels were triggered.");
@@ -58,7 +56,7 @@ public sealed class TradingCommandRunner
         logger.LogInformation("ETF average purchase completed. PurchaseCount={PurchaseCount}", result.Purchases.Count);
     }
 
-    private async Task RunStockSwingPurchaseAsync(ILogger<TradingCommandRunner> logger)
+    private async Task RunStockSwingPurchaseAsync(string accountId, ILogger<TradingCommandRunner> logger)
     {
         System.Console.WriteLine();
         System.Console.WriteLine("Running Stock Swing Strategy...");
@@ -70,7 +68,7 @@ public sealed class TradingCommandRunner
         {
             logger.LogInformation("Running purchase scan {Attempt}/5", attempt);
             System.Console.WriteLine("Fetching live market data from Yahoo...");
-            StockPurchasePlan plan = await _stockSwingService.GetPurchasePlanAsync();
+            StockPurchasePlan plan = await _facade.GetStockPurchasePlanAsync(accountId);
             PrintRankedStocks(plan.RankedStocks);
 
             if (plan.Options.Count == 0)
@@ -105,7 +103,7 @@ public sealed class TradingCommandRunner
                 System.Console.WriteLine();
                 if (key.Key == ConsoleKey.Y)
                 {
-                    StockPurchaseResult result = await _stockSwingService.PurchaseAsync(plan.Options);
+                    StockPurchaseResult result = await _facade.PurchaseStockAsync(plan.Options, accountId);
                     allPurchases.AddRange(result.Purchases);
                 }
                 else
@@ -176,12 +174,12 @@ public sealed class TradingCommandRunner
         System.Console.WriteLine(new string('-', 142));
     }
 
-    private async Task RunStockSwingSellTargetAsync(decimal percentage, ILogger<TradingCommandRunner> logger)
+    private async Task RunStockSwingSellTargetAsync(string accountId, decimal percentage, ILogger<TradingCommandRunner> logger)
     {
         System.Console.WriteLine($"Setting sell targets at {percentage.ToString(System.Globalization.CultureInfo.InvariantCulture)}% above average buy price...");
         logger.LogInformation("Starting positioned-stock sell target setup. Percentage={Percentage}", percentage);
 
-        IReadOnlyCollection<SellTargetOption> options = await _stockSwingService.GetSellTargetOptionsAsync(percentage);
+        IReadOnlyCollection<SellTargetOption> options = await _facade.GetSellTargetOptionsAsync(percentage, accountId);
         if (options.Count == 0)
         {
             System.Console.WriteLine("No new sell orders to place.");
@@ -210,7 +208,7 @@ public sealed class TradingCommandRunner
             return;
         }
 
-        IReadOnlyCollection<SellTargetPlacement> placements = await _stockSwingService.SetSellTargetAsync(options, percentage);
+        IReadOnlyCollection<SellTargetPlacement> placements = await _facade.SetSellTargetsAsync(options, percentage, accountId);
         if (placements.Count == 0)
         {
             return;

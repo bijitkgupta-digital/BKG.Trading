@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\BKG.Trading.Applications\BKG.Trading.Applications.csproj" />
     <ProjectReference Include="..\BKG.Trading.DependencyInjection\BKG.Trading.DependencyInjection.csproj" />
   </ItemGroup>
 

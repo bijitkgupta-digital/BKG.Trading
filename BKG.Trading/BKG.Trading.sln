@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.14.37710.0
+# Visual Studio Version 18
+VisualStudioVersion = 18.12.12412.261 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BKG.Trading.Console", "BKG.Trading.Console\BKG.Trading.Console.csproj", "{1899201D-5610-46A2-8AA1-3124AD7C9264}"
 EndProject
@@ -18,6 +18,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BKG.Trading.DependencyInjection", "BKG.Trading.DependencyInjection\BKG.Trading.DependencyInjection.csproj", "{19BFD66B-6923-4DAE-A987-B54969536266}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BKG.Trading.Web", "BKG.Trading.Web\BKG.Trading.Web.csproj", "{FA57BE22-3FC8-4A4E-8E3E-A4D30F02DC91}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BKG.Trading.Api", "BKG.Trading.Api\BKG.Trading.Api.csproj", "{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -125,6 +127,18 @@ Global
 		{FA57BE22-3FC8-4A4E-8E3E-A4D30F02DC91}.Release|x64.Build.0 = Release|Any CPU
 		{FA57BE22-3FC8-4A4E-8E3E-A4D30F02DC91}.Release|x86.ActiveCfg = Release|Any CPU
 		{FA57BE22-3FC8-4A4E-8E3E-A4D30F02DC91}.Release|x86.Build.0 = Release|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Debug|x64.Build.0 = Debug|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Debug|x86.Build.0 = Debug|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Release|x64.ActiveCfg = Release|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Release|x64.Build.0 = Release|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Release|x86.ActiveCfg = Release|Any CPU
+		{7D5ECC87-7395-45A0-BA6B-F6928FCE1827}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

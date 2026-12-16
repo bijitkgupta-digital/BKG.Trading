@@ -1,6 +1,6 @@
 using BKG.Trading.Domain.Entity;
 
-namespace BKG.Trading.Domain.Contract;
+namespace BKG.Trading.Applications.Contracts;
 
 public interface ITradingRepository
 {

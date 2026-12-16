@@ -18,6 +18,7 @@ public sealed class TradingSettings
     public decimal LimitOrderPriceBufferMultiplier { get; set; } = 1.0025m;
     public decimal LimitOrderTickSize { get; set; } = 0.10m;
     public bool KiteDebug { get; set; }
+    public string? BrokerTokenCacheDirectory { get; set; }
     public string YahooChartEndpoint { get; set; } = "https://query1.finance.yahoo.com/v8/finance/chart";
     public string YahooExchangeSuffix { get; set; } = ".NS";
     public string YahooInterval { get; set; } = "1m";
@@ -25,6 +26,21 @@ public sealed class TradingSettings
     public FyersSettings Fyers { get; set; } = new();
     public TradingViewSettings TradingView { get; set; } = new();
     public IReadOnlyList<string> SwingStockList { get; init; } = [];
+
+    public string GetBrokerTokenCacheDirectory()
+    {
+        if (string.IsNullOrWhiteSpace(BrokerTokenCacheDirectory))
+        {
+            return Path.GetFullPath(AppContext.BaseDirectory);
+        }
+
+        if (!Path.IsPathRooted(BrokerTokenCacheDirectory))
+        {
+            throw new InvalidOperationException("Trading:BrokerTokenCacheDirectory must be an absolute path when configured.");
+        }
+
+        return Path.GetFullPath(BrokerTokenCacheDirectory);
+    }
 
     public void Validate()
     {

@@ -1,4 +1,4 @@
-using BKG.Trading.Domain.Contract;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entity;
 using Microsoft.Extensions.Logging;
 
@@ -6,14 +6,14 @@ namespace BKG.Trading.Applications.StockSwing;
 
 public sealed class StockSwingService
 {
-    private readonly IScreener _screener;
+    private readonly IPurchaseScreener _screener;
     private readonly IMarketDataProvider _marketDataProvider;
     private readonly IBroker _broker;
     private readonly ILogger<StockSwingService> _logger;
     private readonly TradingSettings _settings;
 
     public StockSwingService(
-        IScreener screener,
+        IPurchaseScreener screener,
         IMarketDataProvider marketDataProvider,
         IBroker broker,
         ILogger<StockSwingService> logger,
@@ -30,7 +30,7 @@ public sealed class StockSwingService
     {
         decimal availableMargin = await _broker.GetAvailableMarginAsync();
         HashSet<string> existingHoldings = (await _broker.GetExistingStockHoldings()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        SwingScreenerResult screeningResult = await _screener.GetSwingStockListAsync();
+        SwingScreenerResult screeningResult = await _screener.GetBuyStockListAsync();
         (IReadOnlyCollection<StockPurchaseOption> options, IReadOnlyCollection<StockPurchasePreview> previews, string? allocationReason) =
             await AllocateCapital(
                 availableMargin,

@@ -1,3 +1,4 @@
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Contract;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Domain.Rules.Swing;
@@ -5,22 +6,22 @@ using Microsoft.Extensions.Logging;
 
 namespace BKG.Trading.Applications;
 
-public sealed class StockSwingScreener : IScreener
+public sealed class StockPurchaseScreener : IPurchaseScreener
 {
     private readonly IMarketDataProvider _marketDataProvider;
     private readonly ISwingEligibilityRule _eligibilityRule;
     private readonly ISwingScoringEngine _scoringEngine;
     private readonly TechnicalAnalysisBuilder _analysisBuilder;
     private readonly TradingSettings _settings;
-    private readonly ILogger<StockSwingScreener> _logger;
+    private readonly ILogger<StockPurchaseScreener> _logger;
 
-    public StockSwingScreener(
+    public StockPurchaseScreener(
         IMarketDataProvider marketDataProvider,
         ISwingEligibilityRule eligibilityRule,
         ISwingScoringEngine scoringEngine,
         TechnicalAnalysisBuilder analysisBuilder,
         TradingSettings settings,
-        ILogger<StockSwingScreener> logger)
+        ILogger<StockPurchaseScreener> logger)
     {
         _marketDataProvider = marketDataProvider;
         _eligibilityRule = eligibilityRule;
@@ -30,7 +31,7 @@ public sealed class StockSwingScreener : IScreener
         _logger = logger;
     }
 
-    public async Task<SwingScreenerResult> GetSwingStockListAsync()
+    public async Task<SwingScreenerResult> GetBuyStockListAsync()
     {
         IReadOnlyList<Candle> benchmarkCandles = await _marketDataProvider.GetHistoryAsync("^NSEI");
         IReadOnlyList<decimal> benchmarkCloses = benchmarkCandles.Select(candle => candle.Close).ToList();

@@ -1,5 +1,4 @@
 using BKG.Trading.Domain.Entity;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace BKG.Trading.Web;
 
@@ -15,7 +14,7 @@ internal sealed class TradingWebSession : IDisposable
     public string? Error { get; set; }
     public string? Notice { get; set; }
     public bool IsLoggingIn { get; set; }
-    public IServiceProvider? ServiceProvider { get; private set; }
+    public bool IsAuthenticated { get; private set; }
     public bool IsLoggedOut
     {
         get
@@ -29,12 +28,16 @@ internal sealed class TradingWebSession : IDisposable
 
     public StockPurchasePlan? StockPurchasePlan { get; set; }
     public DateTimeOffset? StockPreviewExpiresAt { get; set; }
+    public DateTimeOffset? CandidatesUpdatedAt { get; set; }
+    public HoldingsReview? HoldingsReview { get; set; }
+    public decimal AvailableMargin { get; set; }
+    public DateTimeOffset? HoldingsUpdatedAt { get; set; }
     public IReadOnlyCollection<SellTargetOption>? SellTargetOptions { get; set; }
+    public SellScreenerResult? SellScreenerResult { get; set; }
     public DateTimeOffset? SellPreviewExpiresAt { get; set; }
     public decimal SellTargetPercentage { get; set; }
     public decimal StockCapitalUsed { get; set; }
     public HashSet<string> CompletedStockSymbols { get; } = new(StringComparer.OrdinalIgnoreCase);
-    public bool IsProgressPanelVisible { get; set; }
     public SemaphoreSlim OperationLock { get; } = new(1, 1);
 
     public string RequestInput(string prompt)
@@ -87,6 +90,7 @@ internal sealed class TradingWebSession : IDisposable
             Error = null;
             Notice = null;
             IsLoggingIn = true;
+            IsAuthenticated = false;
             return ++_loginAttemptId;
         }
     }
@@ -108,44 +112,30 @@ internal sealed class TradingWebSession : IDisposable
             _pendingInput = null;
             LoginPrompt = null;
             IsLoggingIn = false;
+            IsAuthenticated = false;
             AccountId = null;
             Error = null;
             Notice = null;
         }
     }
 
-    public void SetServiceProvider(IServiceProvider serviceProvider, long loginAttemptId)
+    public void CompleteLogin(long loginAttemptId)
     {
-        ArgumentNullException.ThrowIfNull(serviceProvider);
         lock (_sync)
         {
             if (!_loggedOut && IsLoggingIn && _loginAttemptId == loginAttemptId)
             {
-                ServiceProvider = serviceProvider;
+                IsAuthenticated = true;
                 IsLoggingIn = false;
                 return;
             }
         }
 
-        if (serviceProvider is IDisposable disposable)
-        {
-            disposable.Dispose();
-        }
-
         throw new OperationCanceledException("The web session changed accounts during broker authentication.");
-    }
-
-    public IServiceProvider? GetServiceProvider()
-    {
-        lock (_sync)
-        {
-            return ServiceProvider;
-        }
     }
 
     public void Logout()
     {
-        IServiceProvider? serviceProvider;
         lock (_sync)
         {
             _loggedOut = true;
@@ -153,21 +143,19 @@ internal sealed class TradingWebSession : IDisposable
             _pendingInput = null;
             LoginPrompt = null;
             IsLoggingIn = false;
+            IsAuthenticated = false;
             AccountId = null;
             StockPurchasePlan = null;
             StockPreviewExpiresAt = null;
+            CandidatesUpdatedAt = null;
+            HoldingsReview = null;
+            AvailableMargin = 0m;
+            HoldingsUpdatedAt = null;
             StockCapitalUsed = 0;
             CompletedStockSymbols.Clear();
             SellTargetOptions = null;
+            SellScreenerResult = null;
             SellPreviewExpiresAt = null;
-            IsProgressPanelVisible = false;
-            serviceProvider = ServiceProvider;
-            ServiceProvider = null;
-        }
-
-        if (serviceProvider is IDisposable disposable)
-        {
-            disposable.Dispose();
         }
     }
 

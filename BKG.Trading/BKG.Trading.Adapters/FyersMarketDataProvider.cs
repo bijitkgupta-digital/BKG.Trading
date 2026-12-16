@@ -1,4 +1,4 @@
-using BKG.Trading.Domain.Contract;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entity;
 
 namespace BKG.Trading.Adapters;

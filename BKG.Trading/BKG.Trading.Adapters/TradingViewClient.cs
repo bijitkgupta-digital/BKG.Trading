@@ -1,4 +1,4 @@
-using BKG.Trading.Domain.Contract;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entity;
 using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace BKG.Trading.Adapters;
 
-public sealed class TradingViewClient : IScreener
+public sealed class TradingViewClient : IPurchaseScreener
 {
     private readonly HttpClient _httpClient;
     private readonly TradingSettings _settings;
@@ -25,7 +25,7 @@ public sealed class TradingViewClient : IScreener
         _eligibilityRule = eligibilityRule;
     }
 
-    public async Task<SwingScreenerResult> GetSwingStockListAsync()
+    public async Task<SwingScreenerResult> GetBuyStockListAsync()
     {
         var payload = BuildSwingStocksV2Payload();
 

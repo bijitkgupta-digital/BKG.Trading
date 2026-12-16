@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\BKG.Trading.Applications\BKG.Trading.Applications.csproj" />
     <ProjectReference Include="..\BKG.Trading.Domain\BKG.Trading.Domain.csproj" />
   </ItemGroup>
 

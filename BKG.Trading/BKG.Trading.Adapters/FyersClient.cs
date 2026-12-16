@@ -1,5 +1,4 @@
-﻿using BKG.Trading.Domain.Contract;
-using BKG.Trading.Domain.Entity;
+﻿using BKG.Trading.Domain.Entity;
 using FyersCSharpSDK;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
@@ -10,8 +9,8 @@ namespace BKG.Trading.Adapters;
 public sealed class FyersClient
 {
     private const string TokenFileName = "access_token.txt";
-    private static string TokenFilePath => Path.Combine(AppContext.BaseDirectory, TokenFileName);
 
+    private readonly string _tokenFilePath;
     private readonly FyersSettings _settings;
     private readonly ILogger<FyersClient>? _logger;
     private readonly string _appId;
@@ -27,8 +26,10 @@ public sealed class FyersClient
         string redirectUri,
         FyersSettings settings,
         Func<string, string?> promptForInput,
-        ILogger<FyersClient>? logger)
+        ILogger<FyersClient>? logger,
+        string tokenCacheDirectory)
     {
+        _tokenFilePath = GetTokenFilePath(tokenCacheDirectory);
         _settings = settings;
         _logger = logger;
         _appId = appId;
@@ -37,9 +38,11 @@ public sealed class FyersClient
         _promptForInput = promptForInput;
     }
 
-    public static void ClearCachedAccessToken()
+    public static void ClearCachedAccessToken(string? tokenCacheDirectory = null)
     {
-        File.Delete(TokenFilePath);
+        string cacheDirectory = tokenCacheDirectory ?? AppContext.BaseDirectory;
+        Directory.CreateDirectory(cacheDirectory);
+        File.Delete(Path.Combine(cacheDirectory, TokenFileName));
     }
 
     public static async Task<FyersClient> CreateAsync(
@@ -48,15 +51,26 @@ public sealed class FyersClient
         string redirectUri,
         FyersSettings settings,
         Func<string, string?> promptForInput,
-        ILogger<FyersClient>? logger = null)
+        ILogger<FyersClient>? logger = null,
+        string? tokenCacheDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(promptForInput);
         settings.Validate();
 
-        var client = new FyersClient(appId, secretKey, redirectUri, settings, promptForInput, logger);
+        string cacheDirectory = string.IsNullOrWhiteSpace(tokenCacheDirectory)
+            ? AppContext.BaseDirectory
+            : tokenCacheDirectory;
+        var client = new FyersClient(appId, secretKey, redirectUri, settings, promptForInput, logger, cacheDirectory);
         await client.AuthenticateAsync();
         return client;
+    }
+
+    private static string GetTokenFilePath(string tokenCacheDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenCacheDirectory);
+        Directory.CreateDirectory(tokenCacheDirectory);
+        return Path.Combine(tokenCacheDirectory, TokenFileName);
     }
 
     public async Task<IDictionary<string, decimal>> GetLtpsAsync(IEnumerable<string> symbols)
@@ -119,13 +133,13 @@ public sealed class FyersClient
 
     private async Task<string> GetAccessTokenAsync()
     {
-        if (File.Exists(TokenFilePath))
+        if (File.Exists(_tokenFilePath))
         {
-            var tokenDate = File.GetLastWriteTime(TokenFilePath).Date;
+            var tokenDate = File.GetLastWriteTime(_tokenFilePath).Date;
 
             if (tokenDate == DateTime.Today)
             {
-                string token = await File.ReadAllTextAsync(TokenFilePath);
+                string token = await File.ReadAllTextAsync(_tokenFilePath);
 
                 if (!string.IsNullOrWhiteSpace(token))
                     return token.Trim();
@@ -165,7 +179,7 @@ public sealed class FyersClient
         }
 
         await File.WriteAllTextAsync(
-            TokenFilePath,
+            _tokenFilePath,
             accessToken);
 
         return accessToken;

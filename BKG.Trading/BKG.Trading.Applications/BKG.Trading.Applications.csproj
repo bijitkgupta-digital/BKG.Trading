@@ -11,8 +11,4 @@
     <ProjectReference Include="..\BKG.Trading.Domain\BKG.Trading.Domain.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Contracts\" />
-  </ItemGroup>
-
 </Project>

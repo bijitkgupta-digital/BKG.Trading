@@ -1,8 +1,10 @@
 using BKG.Trading.Adapters;
 using BKG.Trading.Applications;
 using BKG.Trading.Applications.StockSwing;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Contract;
 using BKG.Trading.Domain.Entity;
+using BKG.Trading.Domain.Rules.Sell;
 using BKG.Trading.Domain.Rules.Swing;
 using BKG.Trading.Repository.JSON;
 using Microsoft.Extensions.Configuration;
@@ -65,13 +67,33 @@ public sealed class TradingServiceFactory
         services.AddTransient<TechnicalAnalysisBuilder>();
         services.AddTransient<ISwingEligibilityRule, SwingEligibilityRule>();
         services.AddTransient<ISwingScoringEngine, SwingScoringEngine>();
+        services.AddTransient<ISellEligibilityRule, SellEligibilityRule>();
+        services.AddTransient<ISellScoringEngine, SellScoringEngine>();
+        services.AddTransient<ISellScreener, StockSellScreener>();
         services.AddTransient<TradingViewEligibilityRule>();
         services.AddHttpClient<YahooMarketDataProvider>();
-        services.AddTransient<IScreener, StockSwingScreener>();
+        services.AddTransient<IPurchaseScreener, StockPurchaseScreener>();
         await AddMarketDataProviderAsync(configuration, settings, loggerFactory, services, inputPrompt);
         configureAdditionalServices?.Invoke(services);
 
         return services.BuildServiceProvider();
+    }
+
+    public void ClearCachedAccessTokens(IConfiguration configuration, TradingSettings settings, string accountId)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+
+        IConfigurationSection accountSection = FindAccount(configuration, accountId);
+        string tokenFilePrefix = accountSection["TokenFilePrefix"] ?? accountSection.Key;
+        string tokenCacheDirectory = settings.GetBrokerTokenCacheDirectory();
+        KiteConnectClient.ClearCachedAccessToken(tokenFilePrefix, tokenCacheDirectory);
+
+        if (string.Equals(settings.PriceProvider, "Fyers", StringComparison.OrdinalIgnoreCase))
+        {
+            FyersClient.ClearCachedAccessToken(tokenCacheDirectory);
+        }
     }
 
     private static IConfigurationSection FindAccount(IConfiguration configuration, string accountId)
@@ -114,7 +136,8 @@ public sealed class TradingServiceFactory
             fyersRedirectUri,
             settings.Fyers,
             inputPrompt,
-            fyersLogger);
+            fyersLogger,
+            settings.GetBrokerTokenCacheDirectory());
 
         services.AddSingleton(fyersClient);
         services.AddTransient<IMarketDataProvider>(provider => new FyersMarketDataProvider(

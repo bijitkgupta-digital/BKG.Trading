@@ -1,5 +1,4 @@
-using BKG.Trading.Adapters;
-using BKG.Trading.Applications.StockSwing;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.DependencyInjection;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Web;
@@ -36,10 +35,7 @@ public class Program
             options.Cookie.SameSite = SameSiteMode.Strict;
         });
 
-        TradingSettings settings = builder.Configuration.GetSection("Trading").Get<TradingSettings>() ?? new();
-        settings.Validate();
-        builder.Services.AddSingleton(settings);
-        builder.Services.AddSingleton<TradingServiceFactory>();
+        TradingSettings settings = builder.Services.AddTradingApplication(builder.Configuration);
 
         WebApplication app = builder.Build();
         app.Urls.Add("http://127.0.0.1:5080");
@@ -48,7 +44,7 @@ public class Program
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             context.Response.Headers["X-Frame-Options"] = "DENY";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
-            context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+            context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
             await next();
         });
         app.UseStaticFiles();
@@ -70,13 +66,18 @@ public class Program
             return await next(invocation);
         });
 
-        app.MapGet("/", async (HttpContext context, IConfiguration configuration, IMemoryCache cache, IAntiforgery antiforgery, string? logoutWarning) =>
+        app.MapGet("/", async (HttpContext context, IConfiguration configuration, IMemoryCache cache, IAntiforgery antiforgery, ITradingApplicationFacade facade, string? logoutWarning) =>
         {
             await context.Session.LoadAsync();
             TradingWebSession session = GetSession(context, cache);
             if (string.Equals(logoutWarning, "token-cache", StringComparison.Ordinal))
             {
                 session.Notice = "You are logged out, but the broker token cache could not be removed. Check the application logs before logging in again.";
+            }
+
+            if (session.IsAuthenticated && session.HoldingsReview is null)
+            {
+                await RefreshHoldingsAsync(facade, session, settings);
             }
 
             AntiforgeryTokenSet tokens = antiforgery.GetAndStoreTokens(context);
@@ -86,7 +87,7 @@ public class Program
             return Results.Content(RenderPage(session, accounts, settings, tokens.RequestToken ?? string.Empty), "text/html; charset=utf-8");
         });
 
-        formRoutes.MapPost("/login", async (HttpContext context, IConfiguration configuration, ILogger<Program> logger, TradingServiceFactory factory, IMemoryCache cache, ILoggerFactory loggerFactory) =>
+        formRoutes.MapPost("/login", async (HttpContext context, IConfiguration configuration, ILogger<Program> logger, ITradingApplicationFacade facade, IMemoryCache cache) =>
         {
             await context.Session.LoadAsync();
             TradingWebSession session = GetSession(context, cache);
@@ -101,7 +102,7 @@ public class Program
                 return Results.Redirect("/");
             }
 
-            if (session.GetServiceProvider() is not null || session.IsLoggingIn)
+            if (session.IsAuthenticated || session.IsLoggingIn)
             {
                 session.Error = "Log out of the current account before starting another login.";
                 return Results.Redirect("/");
@@ -114,13 +115,8 @@ public class Program
             {
                 try
                 {
-                    IServiceProvider provider = await factory.BuildAsync(
-                        configuration,
-                        loggerFactory,
-                        settings,
-                        account.Key,
-                        session.RequestInput);
-                    session.SetServiceProvider(provider, loginAttemptId);
+                    await facade.AuthenticateAsync(account.Key, session.RequestInput);
+                    session.CompleteLogin(loginAttemptId);
                     logger.LogInformation("Web login completed. Account={AccountId}", account.Key);
                 }
                 catch (Exception exception)
@@ -167,14 +163,13 @@ public class Program
             return Results.Redirect("/");
         });
 
-        formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, ILogger<Program> logger) =>
+        formRoutes.MapPost("/action", async (HttpContext context, IMemoryCache cache, ILogger<Program> logger, ITradingApplicationFacade facade) =>
         {
             await context.Session.LoadAsync();
             TradingWebSession session = GetSession(context, cache);
             IFormCollection form = await context.Request.ReadFormAsync();
             string action = form["action"].ToString();
-            IServiceProvider? provider = session.GetServiceProvider();
-            if (provider is null)
+            if (!session.IsAuthenticated)
             {
                 session.Error = "Log in to an account before running a trading action.";
                 return Results.Redirect("/");
@@ -186,30 +181,19 @@ public class Program
                 session.Error = null;
                 switch (action)
                 {
-                    case "EtfPurchase":
-                        {
-                            session.StockPurchasePlan = null;
-                            session.StockPreviewExpiresAt = null;
-                            session.SellTargetOptions = null;
-                            session.SellPreviewExpiresAt = null;
-                            logger.LogInformation("Web ETF purchase requested. Account={AccountId}", session.AccountId);
-                            ETFPurchaseResult result = await provider.GetRequiredService<ETFAverageService>().PurchaseAsync();
-                            session.Notice = result.Purchases.Count == 0
-                        ? "ETF purchase scan completed. No orders were placed."
-                        : "ETF purchase completed: " + string.Join("; ", result.Purchases.Select(purchase => $"{purchase.Symbol} - {purchase.UnitsPurchased} units at {purchase.Ltp:N2}"));
-                            break;
-                        }
                     case "StockPreview":
                         {
-                            session.IsProgressPanelVisible = false;
                             session.StockPurchasePlan = null;
                             session.StockPreviewExpiresAt = null;
                             session.StockCapitalUsed = 0;
                             session.CompletedStockSymbols.Clear();
                             session.SellTargetOptions = null;
+                            session.SellScreenerResult = null;
                             session.SellPreviewExpiresAt = null;
                             logger.LogInformation("Web stock swing preview requested. Account={AccountId}", session.AccountId);
-                            session.StockPurchasePlan = await provider.GetRequiredService<StockSwingService>().GetPurchasePlanAsync();
+                            session.StockPurchasePlan = await facade.GetStockPurchasePlanAsync(session.AccountId);
+                            session.CandidatesUpdatedAt = DateTimeOffset.Now;
+                            session.AvailableMargin = session.StockPurchasePlan.AvailableMargin;
                             if (session.StockPurchasePlan.Options.Count > 0)
                             {
                                 session.StockPreviewExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
@@ -235,8 +219,7 @@ public class Program
                             StockPurchaseOption option = plan.Options.FirstOrDefault(candidate =>
                         string.Equals(candidate.Symbol, requestedSymbol, StringComparison.OrdinalIgnoreCase))
                         ?? throw new InvalidOperationException("The selected symbol is not in the current purchase preview.");
-                            StockPurchaseResult singleResult = await provider.GetRequiredService<StockSwingService>()
-                        .PurchaseAsync(new[] { option });
+                            StockPurchaseResult singleResult = await facade.PurchaseStockAsync(new[] { option }, session.AccountId);
                             if (singleResult.Purchases.Count > 0)
                             {
                                 session.StockCapitalUsed += option.CapitalAllocation;
@@ -276,7 +259,7 @@ public class Program
                                 throw new InvalidOperationException("There are no stock purchase options to confirm.");
                             }
 
-                            StockPurchaseResult result = await provider.GetRequiredService<StockSwingService>().PurchaseAsync(plan.Options);
+                            StockPurchaseResult result = await facade.PurchaseStockAsync(plan.Options, session.AccountId);
                             session.StockCapitalUsed += result.Purchases.Sum(purchase =>
                         plan.Options.FirstOrDefault(option => string.Equals(option.Symbol, purchase.Symbol, StringComparison.OrdinalIgnoreCase))?.CapitalAllocation ?? 0m);
                             session.Notice = result.Purchases.Count == 0
@@ -285,16 +268,18 @@ public class Program
                             logger.LogInformation("Web stock purchase completed. Account={AccountId}, OrderCount={OrderCount}", session.AccountId, result.Purchases.Count);
                             break;
                         }
-                    case "ProgressToggle":
-                        session.IsProgressPanelVisible = !session.IsProgressPanelVisible;
-                        session.Notice = null;
-                        break;
-                    case "SellPreview":
+                    case "RefreshHoldings":
                         {
-                            session.IsProgressPanelVisible = false;
+                            await RefreshHoldingsAsync(facade, session, settings);
+                            session.Notice = "Holdings and sell screening refreshed.";
+                            break;
+                        }
+                    case "SetSellGttPreview":
+                        {
                             session.StockPurchasePlan = null;
                             session.StockPreviewExpiresAt = null;
                             session.SellTargetOptions = null;
+                            session.SellScreenerResult = null;
                             session.SellPreviewExpiresAt = null;
                             if (!decimal.TryParse(form["percentage"], NumberStyles.Number, CultureInfo.InvariantCulture, out decimal percentage)
                         || percentage < TradingSettings.MinimumSellMarkupPercentage)
@@ -303,16 +288,30 @@ public class Program
                             }
 
                             session.SellTargetPercentage = percentage;
-                            session.SellTargetOptions = await provider.GetRequiredService<StockSwingService>().GetSellTargetOptionsAsync(percentage);
+                            session.SellTargetOptions = await facade.GetSellTargetOptionsAsync(percentage, session.AccountId);
                             if (session.SellTargetOptions.Count > 0)
                             {
                                 session.SellPreviewExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
                             }
 
                             session.Notice = session.SellTargetOptions.Count == 0
-                        ? "No new sell orders are available."
-                        : "Review the sell target preview below before confirming.";
-                            logger.LogInformation("Web sell target preview created. Account={AccountId}, Percentage={Percentage}, OrderCount={OrderCount}", session.AccountId, percentage, session.SellTargetOptions.Count);
+                                ? "No eligible sell GTT targets are available for the current holdings."
+                                : "Review the sell GTT preview below before confirming.";
+                            logger.LogInformation("Web sell GTT preview completed. Account={AccountId}, Percentage={Percentage}, TargetCount={TargetCount}", session.AccountId, percentage, session.SellTargetOptions.Count);
+                            break;
+                        }
+                    case "SellScreener":
+                        {
+                            session.StockPurchasePlan = null;
+                            session.StockPreviewExpiresAt = null;
+                            session.SellTargetOptions = null;
+                            session.SellPreviewExpiresAt = null;
+                            session.SellTargetPercentage = settings.SellTargetPercentage;
+                            session.SellScreenerResult = await facade.GetSellRankingAsync(settings.SellTargetPercentage, session.AccountId);
+                            session.Notice = session.SellScreenerResult.RankedPositions.Count == 0
+                                ? session.SellScreenerResult.NoSelectionReason ?? "No positions passed sell screening."
+                                : "Sell screening completed. Review the ranked candidates below.";
+                            logger.LogInformation("Web stock sell screening completed. Account={AccountId}, Percentage={Percentage}, RankedCount={RankedCount}", session.AccountId, settings.SellTargetPercentage, session.SellScreenerResult.RankedPositions.Count);
                             break;
                         }
                     case "SellConfirm":
@@ -333,8 +332,8 @@ public class Program
                                 throw new InvalidOperationException("There are no sell targets to confirm.");
                             }
 
-                            IReadOnlyCollection<SellTargetPlacement> placements = await provider.GetRequiredService<StockSwingService>()
-                        .SetSellTargetAsync(options, session.SellTargetPercentage);
+                            IReadOnlyCollection<SellTargetPlacement> placements = await facade
+                                .SetSellTargetsAsync(options, session.SellTargetPercentage, session.AccountId);
                             session.Notice = placements.Count == 0
                         ? "No sell orders were placed."
                         : "Sell target orders placed: " + string.Join("; ", placements.Select(placement => $"{placement.Symbol} - {placement.Quantity:N0} units at {placement.SellTargetPrice:N2} ({placement.OrderId})"));
@@ -347,6 +346,7 @@ public class Program
                         session.StockCapitalUsed = 0;
                         session.CompletedStockSymbols.Clear();
                         session.SellTargetOptions = null;
+                        session.SellScreenerResult = null;
                         session.SellPreviewExpiresAt = null;
                         session.Notice = "Order preview cancelled. No orders were placed.";
                         break;
@@ -367,7 +367,7 @@ public class Program
             return Results.Redirect("/");
         });
 
-        formRoutes.MapPost("/logout", async (HttpContext context, IConfiguration configuration, IMemoryCache cache, ILogger<Program> logger, TradingSettings settings) =>
+        formRoutes.MapPost("/logout", async (HttpContext context, IMemoryCache cache, ILogger<Program> logger, ITradingApplicationFacade facade) =>
         {
             await context.Session.LoadAsync();
             TradingWebSession session = GetSession(context, cache);
@@ -384,14 +384,7 @@ public class Program
                 {
                     if (!string.IsNullOrWhiteSpace(accountId))
                     {
-                        IConfigurationSection account = configuration.GetSection("Accounts").GetSection(accountId);
-                        string tokenFilePrefix = account["TokenFilePrefix"] ?? accountId;
-                        KiteConnectClient.ClearCachedAccessToken(tokenFilePrefix);
-                    }
-
-                    if (string.Equals(settings.PriceProvider, "Fyers", StringComparison.OrdinalIgnoreCase))
-                    {
-                        FyersClient.ClearCachedAccessToken();
+                        facade.ClearCachedAccessTokens(accountId);
                     }
                 }
                 catch (IOException exception)
@@ -440,6 +433,19 @@ public class Program
         })!;
     }
 
+    private static async Task RefreshHoldingsAsync(ITradingApplicationFacade facade, TradingWebSession session, TradingSettings settings)
+    {
+        if (!session.IsAuthenticated)
+        {
+            return;
+        }
+
+        session.HoldingsReview = await facade.GetHoldingsReviewAsync(session.AccountId);
+        session.AvailableMargin = await facade.GetAvailableMarginAsync(session.AccountId);
+        session.SellScreenerResult = await facade.GetSellRankingAsync(settings.SellTargetPercentage, session.AccountId);
+        session.HoldingsUpdatedAt = DateTimeOffset.Now;
+    }
+
     private static string RenderPage(TradingWebSession session, IReadOnlyDictionary<string, string> accounts, TradingSettings settings, string requestToken)
     {
         StringBuilder html = new();
@@ -449,13 +455,13 @@ public class Program
             html.Append("<meta http-equiv=\"refresh\" content=\"3\">");
         }
 
-        html.Append("<link rel=\"stylesheet\" href=\"/site.css?v=9\"><script src=\"/site.js\" defer></script></head><body><nav class=\"top-nav\"><div class=\"top-nav-inner\"><div class=\"brand-block\"><a class=\"brand\" href=\"/\">BKG Trading</a><span class=\"tagline\">Trading Console functionality in a local web interface.</span></div>");
+        html.Append("<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css\"><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css\"><link rel=\"stylesheet\" href=\"/site.css?v=11\"><script src=\"/site.js?v=11\" defer></script></head><body><nav class=\"top-nav navbar navbar-expand\"><div class=\"top-nav-inner container-fluid\"><div class=\"brand-block\"><a class=\"brand\" href=\"/\">BKG Trading</a><span class=\"tagline\">Trading Console</span></div>");
         if (session.AccountId is not null)
         {
             html.Append("<div class=\"nav-account\">Account: ").Append(Encode(session.AccountId is not null && accounts.TryGetValue(session.AccountId, out string? navAccountName) ? navAccountName : session.AccountId)).Append("</div>");
         }
 
-        if (session.GetServiceProvider() is not null)
+        if (session.IsAuthenticated)
         {
             html.Append("<form method=\"post\" action=\"/logout\">");
             AppendToken(html, requestToken);
@@ -473,28 +479,15 @@ public class Program
             html.Append("<div class=\"notice\">").Append(Encode(session.Notice)).Append("</div>");
         }
 
-        IServiceProvider? provider = session.GetServiceProvider();
+        bool isAuthenticated = session.IsAuthenticated;
         string activeAccountName = session.AccountId is not null && accounts.TryGetValue(session.AccountId, out string? configuredName)
             ? configuredName
             : session.AccountId ?? string.Empty;
-        if (provider is not null)
+        if (isAuthenticated)
         {
-            html.Append("<section class=\"card\"><h2>Trading actions</h2><p class=\"muted\">Choose an action. Buy and sell orders are reviewed before they are placed.</p><div class=\"actions-grid\"><form class=\"action-card disabled-action-card\" aria-disabled=\"true\" method=\"post\" action=\"/action\" data-confirm=\"This runs the ETF purchase strategy and may place market orders. Continue?\">");
-            AppendToken(html, requestToken);
-            html.Append("<h3>ETF average purchase</h3><p>Evaluate configured ETF levels and place eligible purchases.</p><button name=\"action\" value=\"EtfPurchase\" type=\"submit\" disabled>Run ETF purchase</button></form><form class=\"action-card\" method=\"post\" action=\"/action\" data-loading-message=\"Fetching market data and preparing the stock preview...\">");
-            AppendToken(html, requestToken);
-            html.Append("<h3>Stock swing buys</h3><p>Scan and review ranked stocks before confirming any buy orders.</p><input type=\"hidden\" name=\"action\" value=\"StockPreview\"><button type=\"submit\">Scan stock buys</button><div class=\"loading-status\" data-loading-status role=\"status\" aria-live=\"polite\" hidden><span class=\"loading-spinner\" aria-hidden=\"true\"></span><span data-loading-text></span></div></form><form class=\"action-card\" method=\"post\" action=\"/action\"><div><h3>Sell targets</h3><p>Review target prices for eligible positions.</p></div><div><label for=\"percentage\">Sell target markup (%)</label><input id=\"percentage\" name=\"percentage\" type=\"number\" min=\"").Append(TradingSettings.MinimumSellMarkupPercentage.ToString(CultureInfo.InvariantCulture)).Append("\" step=\"0.01\" value=\"").Append(settings.SellTargetPercentage.ToString(CultureInfo.InvariantCulture)).Append("\"></div>");
-            AppendToken(html, requestToken);
-            html.Append("<button name=\"action\" value=\"SellPreview\" type=\"submit\">Preview sell targets</button></form><form class=\"action-card progress-action disabled-action-card\" aria-disabled=\"true\" method=\"post\" action=\"/action\">");
-            AppendToken(html, requestToken);
-            html.Append("<h3>Progress &amp; Charts</h3><p>View trading progress and charts.</p><input type=\"hidden\" name=\"action\" value=\"ProgressToggle\"><button class=\"secondary\" type=\"submit\" disabled>").Append(session.IsProgressPanelVisible ? "Hide progress panel" : "View progress &amp; charts").Append("</button></form></div></section>");
-            if (session.IsProgressPanelVisible)
-            {
-                html.Append("<section class=\"card progress-panel\"><div><h2>Progress &amp; Charts</h2><p class=\"muted\">Progress and chart details will be added here once the requirements are defined.</p></div><div class=\"progress-placeholder\" role=\"status\">Chart panel placeholder</div></section>");
-            }
-
-            AppendStockPreview(html, session, requestToken);
-            AppendSellPreview(html, session, requestToken);
+            AppendAuthenticatedDashboard(html, session, settings, requestToken);
+            AppendSellScreenerResults(html, session);
+            AppendSellTargetPreview(html, session, requestToken);
         }
         else if (session.IsLoggingIn)
         {
@@ -549,6 +542,157 @@ public class Program
 
         html.Append("</main></body></html>");
         return html.ToString();
+    }
+
+    private static void AppendAuthenticatedDashboard(StringBuilder html, TradingWebSession session, TradingSettings settings, string requestToken)
+    {
+        HoldingsReview? holdings = session.HoldingsReview;
+        IReadOnlyCollection<PositionedStock> positions = holdings?.Positions ?? Array.Empty<PositionedStock>();
+        IReadOnlyCollection<ActiveSellTarget> activeTargets = holdings?.ActiveSellTargets ?? Array.Empty<ActiveSellTarget>();
+        StockPurchasePlan? plan = session.StockPurchasePlan;
+        IReadOnlyCollection<RankedSwingStock> rankedStocks = plan?.RankedStocks ?? Array.Empty<RankedSwingStock>();
+        IReadOnlyCollection<StockPurchaseOption> purchaseOptions = plan?.Options ?? Array.Empty<StockPurchaseOption>();
+        decimal candidateAllocation = purchaseOptions.Sum(option => option.CapitalAllocation);
+        decimal invested = positions.Sum(position => position.Quantity * position.AveragePrice);
+        decimal currentValue = positions.Sum(position => position.Quantity * position.LastPrice);
+        decimal unrealized = currentValue - invested;
+        decimal cashBalance = session.AvailableMargin;
+        decimal availableBefore = plan is null ? 0m : Math.Max(0m, plan.AvailableMargin - session.StockCapitalUsed);
+
+        html.Append("<section class=\"broker-status success-banner\" role=\"status\"><div><i class=\"bi bi-check-circle-fill\" aria-hidden=\"true\"></i><strong> Broker Connected Successfully</strong></div><div class=\"status-sync\">Last synchronization: ")
+            .Append(session.HoldingsUpdatedAt is null ? "Not yet refreshed" : session.HoldingsUpdatedAt.Value.ToString("dd MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture))
+            .Append("</div></section>");
+
+        html.Append("<section class=\"kpi-grid row g-3\" aria-label=\"Trading summary\">");
+        AppendKpiCard(html, "Candidates", rankedStocks.Count.ToString(CultureInfo.InvariantCulture), "kpi-blue", "bi-lightning-charge");
+        AppendKpiCard(html, "Holdings", positions.Count.ToString(CultureInfo.InvariantCulture), "kpi-indigo", "bi-briefcase");
+        AppendKpiCard(html, "Invested", invested.ToString("C0", new CultureInfo("en-IN")), "kpi-gray", "bi-wallet2");
+        AppendKpiCard(html, "Current P/L", unrealized.ToString("C0", new CultureInfo("en-IN")), unrealized >= 0m ? "kpi-profit" : "kpi-loss", unrealized >= 0m ? "bi-arrow-up-right" : "bi-arrow-down-right");
+        AppendKpiCard(html, "Cash Balance", cashBalance.ToString("C0", new CultureInfo("en-IN")), "kpi-blue", "bi-cash-stack");
+        html.Append("</section>");
+
+        html.Append("<section class=\"row g-3 trading-workspace\"><div class=\"col-lg-4\"><section class=\"card trading-card h-100\"><div class=\"card-header trading-card-header\"><h2><i class=\"bi bi-list-stars\" aria-hidden=\"true\"></i> Purchase Candidates</h2><div class=\"header-actions\"><form method=\"post\" action=\"/action\" data-loading-message=\"Fetching market data and preparing purchase candidates...\">")
+            .Append("<input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"").Append(Encode(requestToken)).Append("\"><input type=\"hidden\" name=\"action\" value=\"StockPreview\"><button class=\"btn btn-primary btn-sm\" type=\"submit\"><i class=\"bi bi-arrow-clockwise\" aria-hidden=\"true\"></i> Refresh Candidates</button><span class=\"loading-status\" data-loading-status role=\"status\" aria-live=\"polite\" hidden><span class=\"loading-spinner\" aria-hidden=\"true\"></span><span data-loading-text></span></span></form>");
+        if (purchaseOptions.Count == 0)
+        {
+            html.Append("<button class=\"btn btn-success btn-sm\" type=\"button\" disabled><i class=\"bi bi-cart\" aria-hidden=\"true\"></i> Buy All</button>");
+        }
+        else
+        {
+            string confirmation = BuildBuyConfirmation(purchaseOptions, availableBefore);
+            html.Append("<form method=\"post\" action=\"/action\" data-confirm=\"").Append(Encode(confirmation)).Append("\"><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"").Append(Encode(requestToken)).Append("\"><input type=\"hidden\" name=\"action\" value=\"StockConfirm\"><button class=\"btn btn-success btn-sm\" type=\"submit\"><i class=\"bi bi-cart\" aria-hidden=\"true\"></i> Buy All</button></form>");
+        }
+
+        html.Append("</div></div><div class=\"card-body\"><div class=\"summary-strip\"><div><span>Candidates</span><strong>").Append(rankedStocks.Count.ToString(CultureInfo.InvariantCulture)).Append("</strong></div><div><span>Total Allocation</span><strong>").Append(candidateAllocation.ToString("C0", new CultureInfo("en-IN"))).Append("</strong></div><div><span>Last Refresh</span><strong>").Append(session.CandidatesUpdatedAt is null ? "—" : session.CandidatesUpdatedAt.Value.ToString("dd MMM, HH:mm", CultureInfo.InvariantCulture)).Append("</strong></div></div>");
+        html.Append("<div class=\"table-responsive trading-table-scroll\"><table class=\"table align-middle\"><thead><tr><th>Rank</th><th>Score</th><th>Stock</th><th>LTP</th><th>Qty</th><th>Allocation</th><th>Action</th></tr></thead><tbody>");
+
+        Dictionary<string, StockPurchaseOption> optionsBySymbol = purchaseOptions.ToDictionary(option => option.Symbol, StringComparer.OrdinalIgnoreCase);
+        HashSet<string> existingHoldings = plan?.ExistingHoldingSymbols.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
+        int rank = 1;
+        foreach (RankedSwingStock stock in rankedStocks)
+        {
+            optionsBySymbol.TryGetValue(stock.Symbol, out StockPurchaseOption? option);
+            AppendPurchaseCandidateRow(html, rank++, stock, option, existingHoldings.Contains(stock.Symbol), session.CompletedStockSymbols.Contains(stock.Symbol), requestToken, availableBefore);
+        }
+
+        if (rankedStocks.Count == 0)
+        {
+            html.Append("<tr><td colspan=\"7\" class=\"empty-table\">No purchase candidates available. Refresh to run the screener.</td></tr>");
+        }
+
+        html.Append("</tbody></table></div></div></section></div>");
+
+        html.Append("<div class=\"col-lg-8\"><section class=\"card trading-card h-100\">");
+        html.Append("<div class=\"card-header trading-card-header\"><h2><i class=\"bi bi-bar-chart-fill\" aria-hidden=\"true\"></i> Current Holdings</h2>");
+        html.Append("<div class=\"header-actions holdings-actions\"><form method=\"post\" action=\"/action\" data-loading-message=\"Refreshing holdings...\">");
+        AppendToken(html, requestToken);
+        html.Append("<input type=\"hidden\" name=\"action\" value=\"RefreshHoldings\"><button class=\"btn btn-primary btn-sm\" type=\"submit\"><i class=\"bi bi-arrow-clockwise\" aria-hidden=\"true\"></i> Refresh Holdings</button><span class=\"loading-status\" data-loading-status role=\"status\" aria-live=\"polite\" hidden><span class=\"loading-spinner\" aria-hidden=\"true\"></span><span data-loading-text></span></span></form></div></div>");
+
+        html.Append("<div class=\"card-body\">");
+
+        Dictionary<string, ActiveSellTarget> targetsBySymbol = activeTargets
+            .GroupBy(target => target.Symbol, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(target => target.SellPrice).First(), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> forceSellSymbols = session.SellScreenerResult?.Symbols.ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new(StringComparer.OrdinalIgnoreCase);
+        html.Append("<div class=\"table-responsive trading-table-scroll\"><table class=\"table align-middle sortable-table\"><thead><tr><th data-sortable=\"text\"><button type=\"button\" class=\"table-sort\">Stock</button></th><th data-sortable=\"number\"><button type=\"button\" class=\"table-sort\">Qty</button></th><th data-sortable=\"number\"><button type=\"button\" class=\"table-sort\">Invested</button></th><th data-sortable=\"number\"><button type=\"button\" class=\"table-sort\">Current Value</button></th><th data-sortable=\"number\"><button type=\"button\" class=\"table-sort\">Chg %</button></th><th data-sortable=\"number\"><button type=\"button\" class=\"table-sort\">LTP</button></th><th data-sortable=\"number\"><button type=\"button\" class=\"table-sort\">Sell Target</button></th><th data-sortable=\"text\"><button type=\"button\" class=\"table-sort\">Manual Action</button></th></tr></thead><tbody>");
+        foreach (PositionedStock position in positions)
+        {
+            decimal positionInvested = position.Quantity * position.AveragePrice;
+            decimal positionValue = position.Quantity * position.LastPrice;
+            decimal changePercent = position.AveragePrice == 0m ? 0m : ((position.LastPrice / position.AveragePrice) - 1m) * 100m;
+            bool forceSell = forceSellSymbols.Contains(position.Symbol);
+            targetsBySymbol.TryGetValue(position.Symbol, out ActiveSellTarget? target);
+            string rowClass = forceSell ? "holding-force" : target is null ? "holding-no-target" : changePercent >= 10m ? "holding-profit" : string.Empty;
+            html.Append("<tr class=\"").Append(rowClass).Append("\"><td class=\"stock-symbol\">").Append(Encode(position.Symbol)).Append("</td><td>").Append(position.Quantity.ToString("N0", CultureInfo.InvariantCulture)).Append("</td><td>").Append(positionInvested.ToString("C0", new CultureInfo("en-IN"))).Append("</td><td>").Append(positionValue.ToString("C0", new CultureInfo("en-IN"))).Append("</td><td class=\"").Append(changePercent >= 0m ? "positive-change" : "negative-change").Append("\">").Append(changePercent.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)).Append("%</td><td>").Append(position.LastPrice.ToString("C2", new CultureInfo("en-IN"))).Append("</td><td>");
+            if (target is not null)
+            {
+                html.Append("<span class=\"badge bg-success-subtle text-success target-badge\">").Append(target.SellPrice.ToString("C0", new CultureInfo("en-IN"))).Append("</span>");
+            }
+            else
+            {
+                html.Append("<form method=\"post\" action=\"/action\" data-loading-message=\"Preparing sell GTT target...\"><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"").Append(Encode(requestToken)).Append("\"><input type=\"hidden\" name=\"action\" value=\"SetSellGttPreview\"><input type=\"hidden\" name=\"percentage\" value=\"").Append(settings.SellTargetPercentage.ToString(CultureInfo.InvariantCulture)).Append("\"><button class=\"btn btn-warning btn-sm\" type=\"submit\"><i class=\"bi bi-bullseye\" aria-hidden=\"true\"></i> Set Target</button></form>");
+            }
+
+            html.Append("</td><td>");
+            if (forceSell)
+            {
+                html.Append("<button class=\"btn btn-danger btn-sm\" type=\"button\" disabled><i class=\"bi bi-exclamation-triangle-fill\" aria-hidden=\"true\"></i> Force Sell</button>");
+            }
+            else
+            {
+                html.Append("<span class=\"muted-dash\">-</span>");
+            }
+
+            html.Append("</td></tr>");
+        }
+
+        if (positions.Count == 0)
+        {
+            html.Append("<tr><td colspan=\"8\" class=\"empty-table\">No current holdings available.</td></tr>");
+        }
+
+        html.Append("</tbody></table></div><div class=\"workspace-actions\"><form method=\"post\" action=\"/action\" data-loading-message=\"Preparing sell GTT targets...\"><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"").Append(Encode(requestToken)).Append("\"><input type=\"hidden\" name=\"action\" value=\"SetSellGttPreview\"><input type=\"hidden\" name=\"percentage\" value=\"").Append(settings.SellTargetPercentage.ToString(CultureInfo.InvariantCulture)).Append("\"><button class=\"btn btn-outline-warning btn-sm\" type=\"submit\"><i class=\"bi bi-bullseye\" aria-hidden=\"true\"></i> Set Sell GTT</button></form><form method=\"post\" action=\"/action\" data-loading-message=\"Reviewing holdings and screening sell candidates...\"><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"").Append(Encode(requestToken)).Append("\"><input type=\"hidden\" name=\"action\" value=\"SellScreener\"><button class=\"btn btn-outline-danger btn-sm\" type=\"submit\"><i class=\"bi bi-shield-exclamation\" aria-hidden=\"true\"></i> Stock Sell Screener</button></form></div></div></section></div></section>");
+
+        AppendFooterStatusStrip(html, session);
+    }
+
+    private static void AppendKpiCard(StringBuilder html, string title, string value, string theme, string icon)
+    {
+        html.Append("<div class=\"col-6 col-md-4 col-xl\"><section class=\"kpi-card ").Append(theme).Append("\"><div class=\"kpi-icon\"><i class=\"bi ").Append(icon).Append("\" aria-hidden=\"true\"></i></div><div><span>").Append(title).Append("</span><strong>").Append(value).Append("</strong></div></section></div>");
+    }
+
+    private static void AppendPurchaseCandidateRow(StringBuilder html, int rank, RankedSwingStock stock, StockPurchaseOption? option, bool existingHolding, bool completed, string requestToken, decimal availableBefore)
+    {
+        string rankBadge = rank == 1 ? "rank-gold" : rank == 2 ? "rank-silver" : rank == 3 ? "rank-bronze" : "rank-standard";
+        string scoreClass = stock.Score >= 90m ? "score-success" : stock.Score >= 80m ? "score-warning" : "score-secondary";
+        html.Append("<tr><td><span class=\"rank-badge ").Append(rankBadge).Append("\">").Append(rank.ToString(CultureInfo.InvariantCulture)).Append("</span></td><td><span class=\"score-badge ").Append(scoreClass).Append("\">").Append(stock.Score.ToString("N0", CultureInfo.InvariantCulture)).Append("</span></td><td class=\"stock-symbol\">").Append(Encode(stock.Symbol)).Append("</td><td>").Append(option?.Ltp.ToString("C2", new CultureInfo("en-IN")) ?? "—").Append("</td><td>").Append(option?.UnitsToPurchase.ToString(CultureInfo.InvariantCulture) ?? "—").Append("</td><td>").Append(option?.CapitalAllocation.ToString("C0", new CultureInfo("en-IN")) ?? "—").Append("</td><td>");
+        if (completed)
+        {
+            html.Append("<button class=\"btn btn-success btn-sm\" type=\"button\" disabled><i class=\"bi bi-cart-check\"></i> Buy</button>");
+        }
+        else if (existingHolding)
+        {
+            html.Append("<button class=\"btn btn-success btn-sm\" type=\"button\" disabled><i class=\"bi bi-cart\"></i> Buy</button>");
+        }
+        else if (option is not null)
+        {
+            string confirmation = BuildBuyConfirmation(new[] { option }, availableBefore);
+            html.Append("<form method=\"post\" action=\"/action\" data-confirm=\"").Append(Encode(confirmation)).Append("\"><input type=\"hidden\" name=\"__RequestVerificationToken\" value=\"").Append(Encode(requestToken)).Append("\"><input type=\"hidden\" name=\"action\" value=\"StockBuyOne\"><input type=\"hidden\" name=\"symbol\" value=\"").Append(Encode(option.Symbol)).Append("\"><button class=\"btn btn-success btn-sm\" type=\"submit\"><i class=\"bi bi-cart\" aria-hidden=\"true\"></i> Buy</button></form>");
+        }
+        else
+        {
+            html.Append("<button class=\"btn btn-success btn-sm\" type=\"button\" disabled><i class=\"bi bi-cart\"></i> Buy</button>");
+        }
+
+        html.Append("</td></tr>");
+    }
+
+    private static void AppendFooterStatusStrip(StringBuilder html, TradingWebSession session)
+    {
+        DateTimeOffset istNow = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "India Standard Time");
+        bool marketOpen = istNow.DayOfWeek != DayOfWeek.Saturday && istNow.DayOfWeek != DayOfWeek.Sunday
+            && istNow.TimeOfDay >= TimeSpan.FromHours(9.25) && istNow.TimeOfDay <= TimeSpan.FromHours(15.5);
+        html.Append("<footer class=\"footer-status-strip\"><div><span>Purchase Candidates Last Updated</span><strong>").Append(session.CandidatesUpdatedAt is null ? "—" : session.CandidatesUpdatedAt.Value.ToString("dd MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)).Append("</strong></div><div><span>Holdings Last Updated</span><strong>").Append(session.HoldingsUpdatedAt is null ? "—" : session.HoldingsUpdatedAt.Value.ToString("dd MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)).Append("</strong></div><div><span>Broker Status</span><strong class=\"text-success\">Connected</strong></div><div><span>Market Status</span><strong class=\"").Append(marketOpen ? "text-success" : "text-secondary").Append("\">").Append(marketOpen ? "Open" : "Closed").Append("</strong></div></footer>");
     }
 
     private static void AppendStockPreview(StringBuilder html, TradingWebSession session, string requestToken)
@@ -679,7 +823,49 @@ public class Program
         return message.ToString();
     }
 
-    private static void AppendSellPreview(StringBuilder html, TradingWebSession session, string requestToken)
+    private static void AppendSellScreenerResults(StringBuilder html, TradingWebSession session)
+    {
+        SellScreenerResult? screening = session.SellScreenerResult;
+        if (screening is null)
+        {
+            return;
+        }
+
+        html.Append("<section class=\"card\"><h2>Stock Sell Screener Results</h2>");
+        if (screening.RankedPositions.Count == 0)
+        {
+            html.Append("<p>").Append(Encode(screening.NoSelectionReason ?? "No positions passed sell screening.")).Append("</p>");
+        }
+        else
+        {
+            html.Append("<h3>Ranked sell candidates</h3><div class=\"table-scroll\"><table><thead><tr><th>Rank</th><th>Symbol</th><th>Score</th><th>Profit target</th><th>Trend reversal</th><th>Momentum</th><th>Target price</th></tr></thead><tbody>");
+            int rank = 1;
+            foreach (RankedSellPosition candidate in screening.RankedPositions)
+            {
+                html.Append("<tr><td>").Append(rank++.ToString(CultureInfo.InvariantCulture))
+                    .Append("</td><td>").Append(Encode(candidate.Symbol))
+                    .Append("</td><td>").Append(candidate.Score.ToString("N1", CultureInfo.InvariantCulture))
+                    .Append("</td><td>").Append(candidate.ProfitTargetScore.ToString("N1", CultureInfo.InvariantCulture))
+                    .Append("</td><td>").Append(candidate.TrendReversalScore.ToString("N1", CultureInfo.InvariantCulture))
+                    .Append("</td><td>").Append(candidate.MomentumWeakeningScore.ToString("N1", CultureInfo.InvariantCulture))
+                    .Append("</td><td>").Append(candidate.TargetPrice.ToString("N2", CultureInfo.InvariantCulture))
+                    .Append("</td></tr>");
+            }
+
+            html.Append("</tbody></table></div>");
+        }
+
+        if (screening.ExcludedSymbols.Count > 0)
+        {
+            html.Append("<p class=\"muted\">Excluded positions: ")
+                .Append(Encode(string.Join(", ", screening.ExcludedSymbols)))
+                .Append("</p>");
+        }
+
+        html.Append("</section>");
+    }
+
+    private static void AppendSellTargetPreview(StringBuilder html, TradingWebSession session, string requestToken)
     {
         IReadOnlyCollection<SellTargetOption>? options = session.SellTargetOptions;
         if (options is null)
@@ -687,10 +873,12 @@ public class Program
             return;
         }
 
-        html.Append("<section class=\"card\"><h2>Sell target preview (").Append(session.SellTargetPercentage.ToString("N2", CultureInfo.InvariantCulture)).Append("%)</h2>");
+        html.Append("<section class=\"card\"><h2>Sell GTT Preview (minimum markup ")
+            .Append(session.SellTargetPercentage.ToString("N2", CultureInfo.InvariantCulture))
+            .Append("%)</h2>");
         if (options.Count == 0)
         {
-            html.Append("<p>No new sell orders are available.</p>");
+            html.Append("<p>No eligible sell GTT targets are available for the current holdings.</p>");
         }
         else
         {

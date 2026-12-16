@@ -12,8 +12,8 @@ internal class Program
     private static async Task<int> Main(string[] args)
     {
         IConfiguration configuration = BuildConfiguration();
-        TradingSettings settings = configuration.GetSection("Trading").Get<TradingSettings>() ?? new();
-        settings.Validate();
+        ServiceCollection services = new();
+        TradingSettings settings = services.AddTradingApplication(configuration, PromptForInput);
 
         TradingCommandOptions? options = null;
         TradingCommandParser parser = new();
@@ -34,13 +34,9 @@ internal class Program
 
         try
         {
-            TradingServiceFactory serviceFactory = new();
-            IServiceProvider serviceProvider = await serviceFactory.BuildAsync(
-                configuration,
-                loggerFactory,
-                settings,
-                options.AccountId,
-                configureAdditionalServices: services => services.AddTransient<TradingCommandRunner>());
+            services.AddSingleton<ILoggerFactory>(loggerFactory);
+            services.AddTransient<TradingCommandRunner>();
+            using ServiceProvider serviceProvider = services.BuildServiceProvider();
             logger.LogInformation("Selected trading account. Account={AccountId}", options.AccountId);
 
             TradingCommandRunner runner = serviceProvider.GetRequiredService<TradingCommandRunner>();
@@ -67,6 +63,12 @@ internal class Program
             .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true)
             .AddEnvironmentVariables()
             .Build();
+    }
+
+    private static string? PromptForInput(string prompt)
+    {
+        Console.Write(prompt);
+        return Console.ReadLine();
     }
 
     private static ILoggerFactory BuildLoggerFactory(IConfiguration configuration)

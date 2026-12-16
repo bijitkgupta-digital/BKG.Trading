@@ -1,4 +1,4 @@
-﻿using BKG.Trading.Domain.Contract;
+﻿using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entity;
 using KiteConnect;
 using Microsoft.Extensions.Logging;
@@ -31,7 +31,7 @@ public sealed class KiteConnectClient : IBroker
     {
         _accountId = accountId;
         _tokenFilePrefix = tokenFilePrefix;
-        _tokenFilePath = GetTokenFilePath(tokenFilePrefix);
+        _tokenFilePath = GetTokenFilePath(tokenFilePrefix, settings.GetBrokerTokenCacheDirectory());
         _etfSymbols = etfSymbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
         _apiKey = apiKey;
         _apiSecret = apiSecret;
@@ -51,27 +51,30 @@ public sealed class KiteConnectClient : IBroker
         }
     }
 
-    public static void ClearCachedAccessToken(string tokenFilePrefix)
+    public static void ClearCachedAccessToken(string tokenFilePrefix, string? tokenCacheDirectory = null)
     {
-        _ = GetTokenFilePath(tokenFilePrefix);
+        string cacheDirectory = tokenCacheDirectory ?? AppContext.BaseDirectory;
+        _ = GetTokenFilePath(tokenFilePrefix, cacheDirectory);
         foreach (string tokenFilePath in Directory.EnumerateFiles(
-            AppContext.BaseDirectory,
+            cacheDirectory,
             $"{tokenFilePrefix}_????????_kitetoken.txt"))
         {
             File.Delete(tokenFilePath);
         }
     }
 
-    private static string GetTokenFilePath(string tokenFilePrefix)
+    private static string GetTokenFilePath(string tokenFilePrefix, string tokenCacheDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenFilePrefix);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenCacheDirectory);
         if (!tokenFilePrefix.All(character => char.IsLetterOrDigit(character) || character is '-' or '_'))
         {
             throw new ArgumentException("Token file prefix can contain only letters, numbers, hyphens, and underscores.", nameof(tokenFilePrefix));
         }
 
+        Directory.CreateDirectory(tokenCacheDirectory);
         string fileDate = DateTime.Today.ToString("ddMMyyyy", CultureInfo.InvariantCulture);
-        return Path.Combine(AppContext.BaseDirectory, $"{tokenFilePrefix}_{fileDate}_kitetoken.txt");
+        return Path.Combine(tokenCacheDirectory, $"{tokenFilePrefix}_{fileDate}_kitetoken.txt");
     }
 
     public static async Task<KiteConnectClient> CreateAsync(
@@ -630,6 +633,8 @@ public sealed class KiteConnectClient : IBroker
                 gtt.Orders.First(order =>
                     string.Equals(order.TransactionType, Constants.Transaction.Sell, StringComparison.OrdinalIgnoreCase)).Price,
                 gtt.Id.ToString(CultureInfo.InvariantCulture)))
+            .GroupBy(target => target.Symbol, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderByDescending(target => target.SellPrice).First())
             .ToArray();
     }
 
