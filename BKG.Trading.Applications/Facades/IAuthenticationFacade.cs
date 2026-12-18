@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace BKG.Trading.Applications.Facades
+﻿namespace BKG.Trading.Applications.Facades
 {
     public interface IAuthenticationFacade
     {

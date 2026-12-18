@@ -1,24 +1,34 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using BKG.Trading.Applications.Contracts;
 
-namespace BKG.Trading.Applications.Facades
+namespace BKG.Trading.Applications.Facades;
+
+public sealed class AuthenticationFacade : IAuthenticationFacade
 {
-    public class AuthenticationFacade : IAuthenticationFacade
+    private readonly IBrokerAuthentication _authenticator;
+
+    public AuthenticationFacade(IBrokerAuthentication authentication)
     {
-        public Task<bool> IsLoggedInAsync(string accountId)
-        {
-            throw new NotImplementedException();
-        }
+        _authenticator = authentication ?? throw new ArgumentNullException(nameof(authentication));
+    }
 
-        public Task LoginAsync(string accountId)
-        {
-            throw new NotImplementedException();
-        }
+    public Task LoginAsync(string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        public Task LogoutAsync(string accountId)
-        {
-            throw new NotImplementedException();
-        }
+        return _authenticator.LoginAsync(accountId);
+    }
+
+    public Task LogoutAsync(string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+
+        return _authenticator.LogoutAsync(accountId);
+    }
+
+    public Task<bool> IsLoggedInAsync(string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+
+        return _authenticator.IsLoggedInAsync(accountId);
     }
 }

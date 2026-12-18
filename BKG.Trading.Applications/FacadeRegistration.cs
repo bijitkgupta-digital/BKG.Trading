@@ -1,0 +1,40 @@
+﻿using BKG.Trading.Applications.Facades;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BKG.Trading.Applications;
+
+public static class FacadeRegistration
+{
+    public static IServiceCollection AddAuthenticationFacade(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddTransient<IAuthenticationFacade, AuthenticationFacade>();
+
+        return services;
+    }
+    public static IServiceCollection AddPortfolioFacade(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddTransient<IPortfolioFacade, PortfolioFacade>();
+
+        return services;
+    }
+    public static IServiceCollection AddPurchaseFacade(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddTransient<IPurchaseFacade, PurchaseFacade>();
+
+        return services;
+    }
+    public static IServiceCollection AddSalesFacade(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddTransient<ISalesFacade, SalesFacade>();
+
+        return services;
+    }
+}

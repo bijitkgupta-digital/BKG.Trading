@@ -1,8 +1,5 @@
 ﻿using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.ValueObjects;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace BKG.Trading.Applications.Facades
 {
