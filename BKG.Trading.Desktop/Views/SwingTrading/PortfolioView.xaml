@@ -15,23 +15,12 @@
         <!-- COLORS                                  -->
         <!-- ======================================= -->
 
-        <SolidColorBrush x:Key="TableBorderBrush"
-                         Color="#E5EAF2"/>
-
-        <SolidColorBrush x:Key="TableHeaderBrush"
-                         Color="#F8FAFD"/>
-
-        <SolidColorBrush x:Key="TableHoverBrush"
-                         Color="#F2F6FD"/>
-
-        <SolidColorBrush x:Key="TableSelectedBrush"
-                         Color="#EAF2FF"/>
-
-        <SolidColorBrush x:Key="TableTextBrush"
-                         Color="#243550"/>
-
-        <SolidColorBrush x:Key="TableMutedBrush"
-                         Color="#8190A7"/>
+        <SolidColorBrush x:Key="TableBorderBrush" Color="#E5EAF2"/>
+        <SolidColorBrush x:Key="TableHeaderBrush" Color="#F8FAFD"/>
+        <SolidColorBrush x:Key="TableHoverBrush" Color="#F2F6FD"/>
+        <SolidColorBrush x:Key="TableSelectedBrush" Color="#EAF2FF"/>
+        <SolidColorBrush x:Key="TableTextBrush" Color="#243550"/>
+        <SolidColorBrush x:Key="TableMutedBrush" Color="#8190A7"/>
 
 
         <!-- ======================================= -->
@@ -319,27 +308,29 @@
         </Style>
 
 
-        <Style x:Key="NumericCellStyle"
-               TargetType="TextBlock">
+        <Style x:Key="NumericCellStyle" TargetType="TextBlock">
 
-            <Setter Property="TextAlignment"
-                    Value="Right"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="16,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="{StaticResource TableTextBrush}"/>
 
-            <Setter Property="VerticalAlignment"
-                    Value="Center"/>
+        </Style>
 
-            <Setter Property="Margin"
-                    Value="16,0"/>
+        <Style x:Key="GrowthCellStyle" TargetType="TextBlock" BasedOn="{StaticResource NumericCellStyle}">
 
-            <Setter Property="FontSize"
-                    Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
 
-            <Setter Property="FontWeight"
-                    Value="Medium"/>
-
-            <Setter Property="Foreground"
-                    Value="{StaticResource TableTextBrush}"/>
-
+                <DataTrigger Binding="{Binding IsInProfit}" Value="True">
+                    <Setter Property="Foreground" Value="#32805A"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsInLoss}" Value="True">
+                    <Setter Property="Foreground" Value="#C05B58"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
 
@@ -357,41 +348,23 @@
         <!-- DATA GRID ROWS                          -->
         <!-- ======================================= -->
 
-        <Style x:Key="ModernRowStyle"
-               TargetType="DataGridRow">
+        <Style x:Key="ModernRowStyle" TargetType="DataGridRow">
 
-            <Setter Property="Background"
-                    Value="White"/>
-
-            <Setter Property="Height"
-                    Value="58"/>
-
-            <Setter Property="BorderThickness"
-                    Value="0"/>
-
-            <Setter Property="SnapsToDevicePixels"
-                    Value="True"/>
+            <!--<Setter Property="Background" Value="White"/>-->
+            <Setter Property="Height" Value="58"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
 
             <Style.Triggers>
 
                 <!-- Mouse hover -->
-
-                <Trigger Property="IsMouseOver"
-                         Value="True">
-
-                    <Setter Property="Background"
-                            Value="{StaticResource TableHoverBrush}"/>
-
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource TableHoverBrush}"/>
                 </Trigger>
 
                 <!-- Selected row -->
-
-                <Trigger Property="IsSelected"
-                         Value="True">
-
-                    <Setter Property="Background"
-                            Value="{StaticResource TableSelectedBrush}"/>
-
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{StaticResource TableSelectedBrush}"/>
                 </Trigger>
 
             </Style.Triggers>
@@ -443,77 +416,31 @@
         <!-- MODERN DATA GRID                        -->
         <!-- ======================================= -->
 
-        <Style x:Key="ModernDataGridStyle"
-               TargetType="DataGrid">
+        <Style x:Key="ModernDataGridStyle" TargetType="DataGrid">
 
-            <Setter Property="Background"
-                    Value="White"/>
-
-            <Setter Property="BorderThickness"
-                    Value="0"/>
-
-            <Setter Property="AutoGenerateColumns"
-                    Value="False"/>
-
-            <Setter Property="IsReadOnly"
-                    Value="True"/>
-
-            <Setter Property="CanUserAddRows"
-                    Value="False"/>
-
-            <Setter Property="CanUserDeleteRows"
-                    Value="False"/>
-
-            <Setter Property="CanUserResizeRows"
-                    Value="False"/>
-
-            <Setter Property="CanUserSortColumns"
-                    Value="True"/>
-
-            <Setter Property="CanUserResizeColumns"
-                    Value="True"/>
-
-            <Setter Property="CanUserReorderColumns"
-                    Value="False"/>
-
-            <Setter Property="HeadersVisibility"
-                    Value="Column"/>
-
-            <Setter Property="GridLinesVisibility"
-                    Value="Horizontal"/>
-
-            <Setter Property="HorizontalGridLinesBrush"
-                    Value="#EDF1F6"/>
-
-            <Setter Property="RowStyle"
-                    Value="{StaticResource ModernRowStyle}"/>
-
-            <Setter Property="CellStyle"
-                    Value="{StaticResource ModernCellStyle}"/>
-
-            <Setter Property="ColumnHeaderStyle"
-                    Value="{StaticResource BaseColumnHeaderStyle}"/>
-
-            <Setter Property="RowBackground"
-                    Value="White"/>
-
-            <Setter Property="AlternatingRowBackground"
-                    Value="#FBFCFE"/>
-
-            <Setter Property="SelectionMode"
-                    Value="Single"/>
-
-            <Setter Property="SelectionUnit"
-                    Value="FullRow"/>
-
-            <Setter Property="FrozenColumnCount"
-                    Value="1"/>
-
-            <Setter Property="EnableRowVirtualization"
-                    Value="True"/>
-
-            <Setter Property="EnableColumnVirtualization"
-                    Value="True"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="CanUserDeleteRows" Value="False"/>
+            <Setter Property="CanUserResizeRows" Value="False"/>
+            <Setter Property="CanUserSortColumns" Value="True"/>
+            <Setter Property="CanUserResizeColumns" Value="True"/>
+            <Setter Property="CanUserReorderColumns" Value="False"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#EDF1F6"/>
+            <Setter Property="RowStyle" Value="{StaticResource ModernRowStyle}"/>
+            <Setter Property="CellStyle" Value="{StaticResource ModernCellStyle}"/>
+            <Setter Property="ColumnHeaderStyle" Value="{StaticResource BaseColumnHeaderStyle}"/>
+            <Setter Property="RowBackground" Value="White"/>
+            <Setter Property="AlternatingRowBackground" Value="#FBFCFE"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="SelectionUnit" Value="FullRow"/>
+            <Setter Property="FrozenColumnCount" Value="1"/>
+            <Setter Property="EnableRowVirtualization" Value="True"/>
+            <Setter Property="EnableColumnVirtualization" Value="True"/>
 
         </Style>
 
@@ -940,6 +867,19 @@
                             ElementStyle="{StaticResource NumericCellStyle}"
                             MinWidth="145"
                             Width="1.1*"/>
+
+
+                        <!-- GROWTH % -->
+
+                        <DataGridTextColumn
+                            Header="GROWTH %"
+                            Binding="{Binding GrowthPercentage,
+                                      StringFormat='{}{0:N2}%'}"
+                            SortMemberPath="GrowthPercentage"
+                            HeaderStyle="{StaticResource RightHeaderStyle}"
+                            ElementStyle="{StaticResource GrowthCellStyle}"
+                            MinWidth="115"
+                            Width="0.9*"/>
 
 
                         <!-- SELL TARGET -->

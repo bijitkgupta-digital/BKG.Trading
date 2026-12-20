@@ -364,11 +364,6 @@ public sealed class KiteConnectClient : IBroker
             Math.Max(0m, latestPrice));
     }
 
-    public async Task<IReadOnlyCollection<BKG.Trading.Domain.Entities.Position>> GetPositionsAsync(
-        string accountId)
-    {
-        var portfolio = await GetPortfolioAsync(accountId);
-
-        return portfolio.Positions.ToList();
-    }
+    public async Task<IReadOnlyCollection<BKG.Trading.Domain.Entities.Position>> GetPositionsAsync(string accountId)
+        => (await GetPortfolioAsync(accountId)).Positions;
 }

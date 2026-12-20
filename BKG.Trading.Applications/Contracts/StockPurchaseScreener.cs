@@ -1,10 +1,9 @@
-using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Contract;
 using BKG.Trading.Domain.Entity;
 using BKG.Trading.Domain.Rules.Swing;
 using Microsoft.Extensions.Logging;
 
-namespace BKG.Trading.Applications;
+namespace BKG.Trading.Applications.Contracts;
 
 public sealed class StockPurchaseScreener : IPurchaseScreener
 {

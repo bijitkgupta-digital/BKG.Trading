@@ -10,6 +10,9 @@ public sealed class Position
     public decimal CurrentPrice { get; private set; }
     public decimal InvestedAmount => Quantity * AveragePrice;
     public decimal PresentValue => Quantity * CurrentPrice;
+    public decimal GrowthPercentage => InvestedAmount == 0 ? 0 : 100m *(PresentValue - InvestedAmount) / InvestedAmount;
+    public bool IsInLoss => ProfitAmount < 0;
+    public bool IsInProfit => ProfitAmount > 0;
     public decimal ProfitAmount => PresentValue - InvestedAmount;
     public decimal ProfitPercent => InvestedAmount == 0 ? 0 : (ProfitAmount / InvestedAmount) * 100;
     public decimal? SellTargetPrice { get; set; }
