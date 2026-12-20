@@ -1,6 +1,7 @@
 ﻿using BKG.Trading.Adapters.Authentication;
 using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Applications.Facades;
+using KiteConnect;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BKG.Trading.Adapters;
@@ -12,8 +13,26 @@ public static class AdapterRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(promptForInput);
 
+        // Request-token callback
         services.AddSingleton(promptForInput);
-        services.AddSingleton<IBrokerAuthentication, KiteBrokerAuthentication>();
+
+        // Register concrete authentication implementation
+        services.AddSingleton<KiteBrokerAuthentication>();
+
+        // Authentication interface
+        services.AddSingleton<IBrokerAuthentication>(sp => sp.GetRequiredService<KiteBrokerAuthentication>());
+
+        // Session provider interface
+        services.AddSingleton<IBrokerSessionProvider<Kite>>(sp => sp.GetRequiredService<KiteBrokerAuthentication>());
+
+        return services;
+    }
+
+    public static IServiceCollection AddBroker(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddSingleton<IBroker, KiteConnectClient>();
 
         return services;
     }

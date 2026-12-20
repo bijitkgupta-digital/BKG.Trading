@@ -2,5 +2,5 @@
 
 namespace BKG.Trading.Domain.ValueObjects
 {
-    public sealed record SellSignal(Position Position, bool ShouldSell, string Reason);
+    public sealed record SellSignal(Position Position, bool? ShouldSell, string Reason);
 }

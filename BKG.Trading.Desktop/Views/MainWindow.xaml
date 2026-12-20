@@ -1,0 +1,53 @@
+﻿<Window
+    x:Class="BKG.Trading.Desktop.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+
+    xmlns:auth="clr-namespace:BKG.Trading.Desktop.Views.Authentication"
+    xmlns:views="clr-namespace:BKG.Trading.Desktop.Views"
+
+    Title="BKG Trading"
+
+    Width="1440"
+    Height="900"
+
+    MinWidth="1000"
+    MinHeight="650"
+
+    WindowState="Maximized"
+    
+    Language="en-IN"
+    Closing="MainWindow_Closing"
+
+    Background="{StaticResource BackgroundBrush}">
+
+    <Window.Resources>
+
+        <BooleanToVisibilityConverter
+            x:Key="BoolToVisibility"/>
+
+    </Window.Resources>
+
+    <Grid>
+
+        <!-- ACCOUNT SELECTION -->
+
+        <auth:AccountSelectionView
+            Visibility="{Binding IsAccountSelectionVisible,
+                         Converter={StaticResource BoolToVisibility}}"/>
+
+        <!-- BROKER LOGIN -->
+
+        <auth:BrokerLoginView
+            Visibility="{Binding IsBrokerLoginVisible,
+                         Converter={StaticResource BoolToVisibility}}"/>
+
+        <!-- AUTHENTICATED WORKSPACE -->
+
+        <views:TradingWorkspaceView
+            Visibility="{Binding IsWorkspaceVisible,
+                         Converter={StaticResource BoolToVisibility}}"/>
+
+    </Grid>
+
+</Window>

@@ -13,9 +13,9 @@ namespace BKG.Trading.Applications.Facades
 
         Task<decimal?> GetSellTargetAsync(string accountId, Position position);
 
-        Task SetSellTargetAsync(string accountId, Position position);
+        Task SetSellTargetAsync(string accountId, Position position, decimal targetPercentage);
 
-        Task<int> SetMissingSellTargetsAsync(string accountId);
+        Task<int> SetSellTargetsAsync(string accountId, decimal targetPercentage);
     }
 
 

@@ -1,0 +1,41 @@
+﻿<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <SolidColorBrush x:Key="SidebarBrush"
+                     Color="#172C47"/>
+
+    <SolidColorBrush x:Key="SidebarHoverBrush"
+                     Color="#284364"/>
+
+    <SolidColorBrush x:Key="SidebarSelectedBrush"
+                     Color="#33547E"/>
+
+    <SolidColorBrush x:Key="BackgroundBrush"
+                     Color="#F5F7FB"/>
+
+    <SolidColorBrush x:Key="CardBrush"
+                     Color="#FFFFFF"/>
+
+    <SolidColorBrush x:Key="PrimaryBrush"
+                     Color="#3469D0"/>
+
+    <SolidColorBrush x:Key="TextPrimaryBrush"
+                     Color="#192944"/>
+
+    <SolidColorBrush x:Key="TextSecondaryBrush"
+                     Color="#7B8BA1"/>
+
+    <SolidColorBrush x:Key="ProfitBrush"
+                     Color="#09855B"/>
+
+    <SolidColorBrush x:Key="LossBrush"
+                     Color="#BE374B"/>
+
+    <SolidColorBrush x:Key="NavigationTextBrush"
+                     Color="#BDCADC"/>
+
+    <SolidColorBrush x:Key="BorderBrush"
+                     Color="#E2E8F0"/>
+
+</ResourceDictionary>

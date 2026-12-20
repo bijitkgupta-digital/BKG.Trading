@@ -12,6 +12,8 @@ public sealed class Position
     public decimal PresentValue => Quantity * CurrentPrice;
     public decimal ProfitAmount => PresentValue - InvestedAmount;
     public decimal ProfitPercent => InvestedAmount == 0 ? 0 : (ProfitAmount / InvestedAmount) * 100;
+    public decimal? SellTargetPrice { get; set; }
+    public decimal? UpwardMovementNeeded => SellTargetPrice.HasValue && CurrentPrice > 0 ? 100m * (SellTargetPrice.Value - CurrentPrice) / CurrentPrice : null;
 
     public Position(StockSymbol symbol, int quantity, decimal averagePrice, decimal currentPrice)
     {
@@ -28,8 +30,7 @@ public sealed class Position
 
     public void UpdateCurrentPrice(decimal currentPrice)
     {
-        if (currentPrice <= 0)
-            throw new ArgumentOutOfRangeException(nameof(currentPrice));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(currentPrice);
 
         CurrentPrice = currentPrice;
     }

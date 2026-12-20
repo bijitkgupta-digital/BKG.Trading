@@ -1,5 +1,6 @@
 ﻿using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.Entity;
+using BKG.Trading.Domain.ValueObjects;
 
 namespace BKG.Trading.Applications.Facades
 {
@@ -11,6 +12,6 @@ namespace BKG.Trading.Applications.Facades
 
         Task<decimal> GetAvailableCashAsync(string accountId);
 
-        Task<IReadOnlyCollection<ActiveSellTarget>> GetActiveSellTargetsAsync(string accountId);
+        Task<IReadOnlyCollection<SellTarget>> GetActiveSellTargetsAsync(string accountId);
     }
 }
