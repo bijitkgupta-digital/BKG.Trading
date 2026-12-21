@@ -71,6 +71,7 @@ public partial class App : System.Windows.Application
             // ==========================================
 
             builder.Services.AddSingleton(requestTokenInput);
+            builder.Services.AddSingleton<IConfirmationService, ConfirmationService>();
 
 
             // ==========================================

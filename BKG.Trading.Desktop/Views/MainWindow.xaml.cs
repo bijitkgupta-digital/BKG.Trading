@@ -55,12 +55,7 @@ public partial class MainWindow : Window
         {
             _logger.LogError(ex, "Failed to logout during application shutdown.");
 
-            MessageBox.Show(
-                "Unable to complete broker logout. " +
-                "The application will now close.",
-                "Logout Error",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            MessageBox.Show("Unable to complete broker logout. The application will now close.", "Logout Error", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {

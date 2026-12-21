@@ -131,14 +131,19 @@ public sealed class KiteConnectClient : IBroker
         var kite = await _sessionProvider.GetActiveSessionAsync(accountId);
 
         // Resolve the instrument token internally.
-        var instruments = await Task.Run(
-            () => kite.GetInstruments(Constants.Exchange.NSE));
+        var instruments = await Task.Run(() => kite.GetInstruments(Constants.Exchange.NSE));
 
         var instrument = instruments.FirstOrDefault(item =>
-            string.Equals(
-                item.TradingSymbol,
-                position.Symbol.Value,
-                StringComparison.OrdinalIgnoreCase));
+            string.Equals(item.TradingSymbol, position.Symbol.Value, StringComparison.OrdinalIgnoreCase));
+
+        // Retrieve the instrument's actual tick size.
+        decimal tickSize = Convert.ToDecimal(instrument.TickSize);
+
+        if (tickSize <= 0)
+            throw new InvalidOperationException($"Invalid tick size for {position.Symbol.Value}.");
+
+        // Normalize the calculated profit target.
+        decimal normalizedSellPrice = PriceTickHelper.RoundUpToTick(sellLimitPrice, tickSize);
 
         var gttParams = new GTTParams
         {
@@ -147,7 +152,7 @@ public sealed class KiteConnectClient : IBroker
             InstrumentToken = instrument.InstrumentToken,
             LastPrice = position.CurrentPrice,
             TriggerType = Constants.GTT.Trigger.Single,
-            TriggerPrices = new List<decimal> { sellLimitPrice },
+            TriggerPrices = new List<decimal> { normalizedSellPrice },
             Orders = new List<GTTOrderParams>
             {
                 new()
@@ -156,7 +161,7 @@ public sealed class KiteConnectClient : IBroker
                     Quantity = position.Quantity,
                     Product = Constants.Product.CNC,
                     OrderType = Constants.OrderType.Limit,
-                    Price = sellLimitPrice
+                    Price = normalizedSellPrice
                 }
             }
         };
@@ -299,48 +304,92 @@ public sealed class KiteConnectClient : IBroker
 
         var kite = await _sessionProvider.GetActiveSessionAsync(accountId);
 
+        // ==========================================
+        // 1. RETRIEVE BROKER DATA
+        // ==========================================
+
         var holdingsTask = Task.Run(() => kite.GetHoldings());
+
         var positionsTask = Task.Run(() => kite.GetPositions());
-        var marginsTask = Task.Run(
-            () => kite.GetMargins(Constants.Margin.Equity));
+
+        var marginsTask = Task.Run(() =>
+            kite.GetMargins(Constants.Margin.Equity));
 
         await Task.WhenAll(
             holdingsTask,
             positionsTask,
             marginsTask);
 
-        var holdingLots = holdingsTask.Result.Select(h =>
-            new BKG.Trading.Domain.Entities.Position(
-                new StockSymbol(h.TradingSymbol),
-                (int)(h.Quantity + h.T1Quantity),
-                h.AveragePrice,
-                h.LastPrice));
 
-        // Skip non-positive net positions because Kite already deducts
-        // today's CNC sales from holding.Quantity.
-        var openNetLots = positionsTask.Result.Net.Select(p =>
-            new BKG.Trading.Domain.Entities.Position(
-                new StockSymbol(p.TradingSymbol),
-                (int)p.Quantity,
-                p.AveragePrice,
-                p.LastPrice));
+        // ==========================================
+        // 2. MAP EXISTING HOLDINGS
+        // ==========================================
+
+        var holdingLots = holdingsTask.Result
+
+            // Exclude holdings with no remaining quantity.
+            .Where(h =>
+                !string.IsNullOrWhiteSpace(h.TradingSymbol)
+                && h.Quantity + h.T1Quantity > 0)
+
+            .Select(h =>
+                new BKG.Trading.Domain.Entities.Position(
+                    new StockSymbol(h.TradingSymbol),
+                    checked((int)(h.Quantity + h.T1Quantity)),
+                    h.AveragePrice,
+                    h.LastPrice));
+
+
+        // ==========================================
+        // 3. MAP OPEN NET POSITIONS
+        // ==========================================
+
+        var openNetLots = positionsTask.Result.Net
+
+            // Only include positive open positions.
+            // Negative CNC quantities may represent
+            // holdings sold during the trading day.
+            .Where(p =>
+                !string.IsNullOrWhiteSpace(p.TradingSymbol)
+                && p.Quantity > 0)
+
+            .Select(p =>
+                new BKG.Trading.Domain.Entities.Position(
+                    new StockSymbol(p.TradingSymbol),
+                    checked((int)p.Quantity),
+                    p.AveragePrice,
+                    p.LastPrice));
+
+
+        // ==========================================
+        // 4. MERGE HOLDINGS AND OPEN POSITIONS
+        // ==========================================
 
         var domainPositions = holdingLots
+
             .Concat(openNetLots)
-            .Where(lot =>
-                !string.IsNullOrWhiteSpace(lot.Symbol.Value)
-                && lot.Quantity > 0)
+
             .GroupBy(
                 lot => lot.Symbol.Value,
                 StringComparer.OrdinalIgnoreCase)
+
             .Select(MergeLots)
+
             .Where(position => position.Quantity > 0);
+
+
+        // ==========================================
+        // 5. AVAILABLE CASH
+        // ==========================================
 
         UserMargin equityMargins = marginsTask.Result;
 
-        var portfolio = new Portfolio(
-            equityMargins.Available.Cash
-            + equityMargins.Available.IntradayPayin);
+        var portfolio = new Portfolio(equityMargins.Net);
+
+
+        // ==========================================
+        // 6. POPULATE PORTFOLIO
+        // ==========================================
 
         portfolio.ReplacePositions(domainPositions);
 
