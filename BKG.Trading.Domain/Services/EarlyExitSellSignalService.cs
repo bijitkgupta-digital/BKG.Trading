@@ -65,7 +65,7 @@ namespace BKG.Trading.Domain.Services
                 return new SellSignal(position, true, $"SELL: Trend and range stalled (EMA10 {indicators.EMA10:0.00} <= PrevEMA10 {indicators.PrevEMA10:0.00}, ATR% {atrPercent:0.00}%)");
             }
 
-            return new SellSignal(position, null, "Continue holding");
+            return new SellSignal(position, false, "Continue holding");
         }
     }
 }

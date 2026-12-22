@@ -9,7 +9,9 @@
 
         <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
-        <!-- COLORS -->
+        <!-- ========================================== -->
+        <!-- COLORS                                     -->
+        <!-- ========================================== -->
 
         <SolidColorBrush x:Key="TableBorderBrush" Color="#E5EAF2"/>
         <SolidColorBrush x:Key="TableHeaderBrush" Color="#F8FAFD"/>
@@ -18,10 +20,13 @@
         <SolidColorBrush x:Key="TableTextBrush" Color="#243550"/>
         <SolidColorBrush x:Key="TableMutedBrush" Color="#8190A7"/>
 
-        <!-- SUMMARY CARDS -->
+        <!-- ========================================== -->
+        <!-- SUMMARY CARDS                              -->
+        <!-- ========================================== -->
 
         <Style x:Key="SummaryCardStyle"
                TargetType="Border">
+
             <Setter Property="Background" Value="White"/>
             <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="BorderBrush"
@@ -30,23 +35,28 @@
             <Setter Property="Padding" Value="20"/>
             <Setter Property="Margin" Value="0,0,12,0"/>
             <Setter Property="MinHeight" Value="112"/>
+
         </Style>
 
         <Style x:Key="SummaryLabelStyle"
                TargetType="TextBlock">
+
             <Setter Property="Foreground"
                     Value="{StaticResource TableMutedBrush}"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Margin" Value="0,0,0,13"/>
+
         </Style>
 
         <Style x:Key="SummaryValueStyle"
                TargetType="TextBlock">
+
             <Setter Property="Foreground"
                     Value="{StaticResource TableTextBrush}"/>
             <Setter Property="FontSize" Value="21"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
+
         </Style>
 
         <Style x:Key="ProfitValueStyle"
@@ -57,26 +67,34 @@
 
                 <DataTrigger Binding="{Binding IsProfitable}"
                              Value="True">
+
                     <Setter Property="Foreground"
                             Value="{StaticResource ProfitBrush}"/>
+
                 </DataTrigger>
 
                 <DataTrigger Binding="{Binding IsLoss}"
                              Value="True">
+
                     <Setter Property="Foreground"
                             Value="{StaticResource LossBrush}"/>
+
                 </DataTrigger>
 
             </Style.Triggers>
+
         </Style>
 
-        <!-- COLUMN HEADERS -->
+        <!-- ========================================== -->
+        <!-- COLUMN HEADERS                             -->
+        <!-- ========================================== -->
 
         <Style x:Key="BaseColumnHeaderStyle"
                TargetType="DataGridColumnHeader">
 
             <Setter Property="Background"
                     Value="{StaticResource TableHeaderBrush}"/>
+
             <Setter Property="Foreground" Value="#62748E"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -89,6 +107,7 @@
             <Setter Property="ToolTip" Value="Click to sort"/>
 
             <Setter Property="Template">
+
                 <Setter.Value>
 
                     <ControlTemplate TargetType="DataGridColumnHeader">
@@ -125,41 +144,52 @@
 
                             <Trigger Property="IsMouseOver"
                                      Value="True">
-                                <Setter TargetName="HeaderBorder"
-                                        Property="Background"
-                                        Value="#EEF3FA"/>
+
+                                <Setter
+                                    TargetName="HeaderBorder"
+                                    Property="Background"
+                                    Value="#EEF3FA"/>
+
                             </Trigger>
 
                             <Trigger Property="SortDirection"
                                      Value="Ascending">
 
-                                <Setter TargetName="SortIndicator"
-                                        Property="Visibility"
-                                        Value="Visible"/>
+                                <Setter
+                                    TargetName="SortIndicator"
+                                    Property="Visibility"
+                                    Value="Visible"/>
 
-                                <Setter TargetName="SortIndicator"
-                                        Property="Text"
-                                        Value="▲"/>
+                                <Setter
+                                    TargetName="SortIndicator"
+                                    Property="Text"
+                                    Value="▲"/>
 
-                                <Setter TargetName="HeaderBorder"
-                                        Property="Background"
-                                        Value="#F1F6FF"/>
+                                <Setter
+                                    TargetName="HeaderBorder"
+                                    Property="Background"
+                                    Value="#F1F6FF"/>
+
                             </Trigger>
 
                             <Trigger Property="SortDirection"
                                      Value="Descending">
 
-                                <Setter TargetName="SortIndicator"
-                                        Property="Visibility"
-                                        Value="Visible"/>
+                                <Setter
+                                    TargetName="SortIndicator"
+                                    Property="Visibility"
+                                    Value="Visible"/>
 
-                                <Setter TargetName="SortIndicator"
-                                        Property="Text"
-                                        Value="▼"/>
+                                <Setter
+                                    TargetName="SortIndicator"
+                                    Property="Text"
+                                    Value="▼"/>
 
-                                <Setter TargetName="HeaderBorder"
-                                        Property="Background"
-                                        Value="#F1F6FF"/>
+                                <Setter
+                                    TargetName="HeaderBorder"
+                                    Property="Background"
+                                    Value="#F1F6FF"/>
+
                             </Trigger>
 
                         </ControlTemplate.Triggers>
@@ -167,27 +197,36 @@
                     </ControlTemplate>
 
                 </Setter.Value>
+
             </Setter>
+
         </Style>
 
         <Style x:Key="LeftHeaderStyle"
                TargetType="DataGridColumnHeader"
                BasedOn="{StaticResource BaseColumnHeaderStyle}">
+
             <Setter Property="HorizontalContentAlignment"
                     Value="Left"/>
+
         </Style>
 
         <Style x:Key="RightHeaderStyle"
                TargetType="DataGridColumnHeader"
                BasedOn="{StaticResource BaseColumnHeaderStyle}">
+
             <Setter Property="HorizontalContentAlignment"
                     Value="Right"/>
+
         </Style>
 
-        <!-- CELL TEXT -->
+        <!-- ========================================== -->
+        <!-- CELL TEXT                                  -->
+        <!-- ========================================== -->
 
         <Style x:Key="StockCellStyle"
                TargetType="TextBlock">
+
             <Setter Property="TextAlignment" Value="Left"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="16,0"/>
@@ -195,10 +234,12 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground"
                     Value="{StaticResource PrimaryBrush}"/>
+
         </Style>
 
         <Style x:Key="NumericCellStyle"
                TargetType="TextBlock">
+
             <Setter Property="TextAlignment" Value="Right"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="16,0"/>
@@ -206,6 +247,7 @@
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Foreground"
                     Value="{StaticResource TableTextBrush}"/>
+
         </Style>
 
         <Style x:Key="GrowthCellStyle"
@@ -218,25 +260,36 @@
 
                 <DataTrigger Binding="{Binding IsInProfit}"
                              Value="True">
-                    <Setter Property="Foreground" Value="#32805A"/>
+
+                    <Setter Property="Foreground"
+                            Value="#32805A"/>
+
                 </DataTrigger>
 
                 <DataTrigger Binding="{Binding IsInLoss}"
                              Value="True">
-                    <Setter Property="Foreground" Value="#C05B58"/>
+
+                    <Setter Property="Foreground"
+                            Value="#C05B58"/>
+
                 </DataTrigger>
 
             </Style.Triggers>
+
         </Style>
 
         <Style x:Key="MutedCellStyle"
                TargetType="TextBlock"
                BasedOn="{StaticResource NumericCellStyle}">
+
             <Setter Property="Foreground"
                     Value="{StaticResource TableMutedBrush}"/>
+
         </Style>
 
-        <!-- SET TARGET BUTTON -->
+        <!-- ========================================== -->
+        <!-- SET TARGET BUTTON                          -->
+        <!-- ========================================== -->
 
         <Style x:Key="SetTargetButtonStyle"
                TargetType="Button">
@@ -253,6 +306,7 @@
             <Setter Property="Visibility" Value="Collapsed"/>
 
             <Setter Property="Template">
+
                 <Setter.Value>
 
                     <ControlTemplate TargetType="Button">
@@ -273,14 +327,22 @@
 
                         <ControlTemplate.Triggers>
 
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonBorder"
-                                        Property="Background"
-                                        Value="#E3EEFF"/>
+                            <Trigger Property="IsMouseOver"
+                                     Value="True">
+
+                                <Setter
+                                    TargetName="ButtonBorder"
+                                    Property="Background"
+                                    Value="#E3EEFF"/>
+
                             </Trigger>
 
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
+                            <Trigger Property="IsEnabled"
+                                     Value="False">
+
+                                <Setter Property="Opacity"
+                                        Value="0.4"/>
+
                             </Trigger>
 
                         </ControlTemplate.Triggers>
@@ -288,6 +350,7 @@
                     </ControlTemplate>
 
                 </Setter.Value>
+
             </Setter>
 
             <Style.Triggers>
@@ -307,14 +370,18 @@
 
                     </MultiDataTrigger.Conditions>
 
-                    <Setter Property="Visibility" Value="Visible"/>
+                    <Setter Property="Visibility"
+                            Value="Visible"/>
 
                 </MultiDataTrigger>
 
             </Style.Triggers>
+
         </Style>
 
-        <!-- EXISTING TARGET TEXT -->
+        <!-- ========================================== -->
+        <!-- SELL TARGET TEXT                           -->
+        <!-- ========================================== -->
 
         <Style x:Key="ExistingTargetTextStyle"
                TargetType="TextBlock"
@@ -322,21 +389,25 @@
 
             <Setter Property="Foreground"
                     Value="{StaticResource ProfitBrush}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+
+            <Setter Property="FontWeight"
+                    Value="SemiBold"/>
+
             <Setter Property="Margin" Value="0"/>
 
             <Style.Triggers>
 
                 <DataTrigger Binding="{Binding SellTargetPrice}"
                              Value="{x:Null}">
+
                     <Setter Property="Visibility"
                             Value="Collapsed"/>
+
                 </DataTrigger>
 
             </Style.Triggers>
-        </Style>
 
-        <!-- UNVERIFIED TARGET -->
+        </Style>
 
         <Style x:Key="UnverifiedTargetTextStyle"
                TargetType="TextBlock"
@@ -362,71 +433,52 @@
 
                     </MultiDataTrigger.Conditions>
 
-                    <Setter Property="Visibility" Value="Visible"/>
+                    <Setter Property="Visibility"
+                            Value="Visible"/>
 
                 </MultiDataTrigger>
 
             </Style.Triggers>
+
         </Style>
 
-        <!-- ACTION BADGE -->
-
-        <!-- COMPACT ACTION BADGE -->
+        <!-- ========================================== -->
+        <!-- RECOMMENDATION BADGE                        -->
+        <!-- ========================================== -->
 
         <Style x:Key="RecommendationBadgeStyle"
-       TargetType="Border">
+               TargetType="Border">
 
-            <Setter Property="Background"
-            Value="#F1F3F7"/>
-
-            <Setter Property="BorderBrush"
-            Value="#E1E6ED"/>
-
-            <Setter Property="BorderThickness"
-            Value="1"/>
-
-            <Setter Property="CornerRadius"
-            Value="6"/>
-
-            <Setter Property="Padding"
-            Value="11,6"/>
-
-            <Setter Property="HorizontalAlignment"
-            Value="Right"/>
-
-            <Setter Property="VerticalAlignment"
-            Value="Center"/>
-
-            <Setter Property="MinWidth"
-            Value="88"/>
+            <Setter Property="Background" Value="#F1F3F7"/>
+            <Setter Property="BorderBrush" Value="#E1E6ED"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="11,6"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="MinWidth" Value="88"/>
 
             <Style.Triggers>
 
-                <!-- HOLD -->
-
-                <DataTrigger
-            Binding="{Binding Recommendation}"
-            Value="Hold">
+                <DataTrigger Binding="{Binding Recommendation}"
+                             Value="Hold">
 
                     <Setter Property="Background"
-                    Value="#E6F5ED"/>
+                            Value="#E6F5ED"/>
 
                     <Setter Property="BorderBrush"
-                    Value="#C7E8D5"/>
+                            Value="#C7E8D5"/>
 
                 </DataTrigger>
 
-                <!-- EARLY SELL -->
-
-                <DataTrigger
-            Binding="{Binding Recommendation}"
-            Value="Early Sell">
+                <DataTrigger Binding="{Binding Recommendation}"
+                             Value="Early Sell">
 
                     <Setter Property="Background"
-                    Value="#FDEBEC"/>
+                            Value="#FDEBEC"/>
 
                     <Setter Property="BorderBrush"
-                    Value="#F5CED2"/>
+                            Value="#F5CED2"/>
 
                 </DataTrigger>
 
@@ -446,18 +498,99 @@
 
                 <DataTrigger Binding="{Binding Recommendation}"
                              Value="Hold">
-                    <Setter Property="Foreground" Value="#218052"/>
+
+                    <Setter Property="Foreground"
+                            Value="#218052"/>
+
                 </DataTrigger>
 
                 <DataTrigger Binding="{Binding Recommendation}"
                              Value="Early Sell">
-                    <Setter Property="Foreground" Value="#C04450"/>
+
+                    <Setter Property="Foreground"
+                            Value="#C04450"/>
+
                 </DataTrigger>
 
             </Style.Triggers>
+
         </Style>
 
-        <!-- DATA GRID ROWS -->
+        <!-- ========================================== -->
+        <!-- EARLY SELL BUTTON                          -->
+        <!-- ========================================== -->
+
+        <Style x:Key="EarlySellButtonStyle"
+               TargetType="Button">
+
+            <Setter Property="Background" Value="#FDEBEC"/>
+            <Setter Property="Foreground" Value="#C04450"/>
+            <Setter Property="BorderBrush" Value="#F5CED2"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="11,6"/>
+            <Setter Property="MinWidth" Value="88"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+
+            <Setter Property="Template">
+
+                <Setter.Value>
+
+                    <ControlTemplate TargetType="Button">
+
+                        <Border
+                            x:Name="ButtonBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"/>
+
+                        </Border>
+
+                        <ControlTemplate.Triggers>
+
+                            <Trigger Property="IsMouseOver"
+                                     Value="True">
+
+                                <Setter
+                                    TargetName="ButtonBorder"
+                                    Property="Background"
+                                    Value="#FADADD"/>
+
+                            </Trigger>
+
+                            <Trigger Property="IsEnabled"
+                                     Value="False">
+
+                                <Setter Property="Opacity"
+                                        Value="0.5"/>
+
+                                <Setter Property="Cursor"
+                                        Value="Arrow"/>
+
+                            </Trigger>
+
+                        </ControlTemplate.Triggers>
+
+                    </ControlTemplate>
+
+                </Setter.Value>
+
+            </Setter>
+
+        </Style>
+
+        <!-- ========================================== -->
+        <!-- DATA GRID ROWS                             -->
+        <!-- ========================================== -->
 
         <Style x:Key="ModernRowStyle"
                TargetType="DataGridRow">
@@ -468,20 +601,29 @@
 
             <Style.Triggers>
 
-                <Trigger Property="IsMouseOver" Value="True">
+                <Trigger Property="IsMouseOver"
+                         Value="True">
+
                     <Setter Property="Background"
                             Value="{StaticResource TableHoverBrush}"/>
+
                 </Trigger>
 
-                <Trigger Property="IsSelected" Value="True">
+                <Trigger Property="IsSelected"
+                         Value="True">
+
                     <Setter Property="Background"
                             Value="{StaticResource TableSelectedBrush}"/>
+
                 </Trigger>
 
             </Style.Triggers>
+
         </Style>
 
-        <!-- DATA GRID CELLS -->
+        <!-- ========================================== -->
+        <!-- DATA GRID CELLS                            -->
+        <!-- ========================================== -->
 
         <Style x:Key="ModernCellStyle"
                TargetType="DataGridCell">
@@ -495,18 +637,24 @@
 
             <Style.Triggers>
 
-                <Trigger Property="IsSelected" Value="True">
+                <Trigger Property="IsSelected"
+                         Value="True">
 
-                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Background"
+                            Value="Transparent"/>
+
                     <Setter Property="Foreground"
                             Value="{StaticResource TableTextBrush}"/>
 
                 </Trigger>
 
             </Style.Triggers>
+
         </Style>
 
-        <!-- MODERN DATA GRID -->
+        <!-- ========================================== -->
+        <!-- MODERN DATA GRID                           -->
+        <!-- ========================================== -->
 
         <Style x:Key="ModernDataGridStyle"
                TargetType="DataGrid">
@@ -523,8 +671,7 @@
             <Setter Property="CanUserReorderColumns" Value="False"/>
             <Setter Property="HeadersVisibility" Value="Column"/>
             <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-            <Setter Property="HorizontalGridLinesBrush"
-                    Value="#EDF1F6"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#EDF1F6"/>
             <Setter Property="RowStyle"
                     Value="{StaticResource ModernRowStyle}"/>
             <Setter Property="CellStyle"
@@ -532,8 +679,7 @@
             <Setter Property="ColumnHeaderStyle"
                     Value="{StaticResource BaseColumnHeaderStyle}"/>
             <Setter Property="RowBackground" Value="White"/>
-            <Setter Property="AlternatingRowBackground"
-                    Value="#FBFCFE"/>
+            <Setter Property="AlternatingRowBackground" Value="#FBFCFE"/>
             <Setter Property="SelectionMode" Value="Single"/>
             <Setter Property="SelectionUnit" Value="FullRow"/>
             <Setter Property="FrozenColumnCount" Value="1"/>
@@ -542,24 +688,11 @@
 
         </Style>
 
-        <!-- ERROR MESSAGE -->
-
-        <Style x:Key="ErrorTextStyle" TargetType="TextBlock">
-
-            <Setter Property="Visibility" Value="Visible"/>
-
-            <Style.Triggers>
-
-                <DataTrigger Binding="{Binding ErrorMessage}" Value="">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
-
-            </Style.Triggers>
-        </Style>
-
     </UserControl.Resources>
 
-    <!-- MAIN LAYOUT -->
+    <!-- ========================================== -->
+    <!-- MAIN LAYOUT                                -->
+    <!-- ========================================== -->
 
     <Grid Background="{StaticResource BackgroundBrush}">
 
@@ -570,7 +703,9 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- PAGE HEADER -->
+        <!-- ====================================== -->
+        <!-- PAGE HEADER                            -->
+        <!-- ====================================== -->
 
         <Grid Grid.Row="0"
               Margin="30,28,30,26">
@@ -594,34 +729,43 @@
                     Foreground="{StaticResource TextSecondaryBrush}"
                     Margin="0,8,0,0"/>
 
-                <!-- COMPACT ERROR NOTIFICATION -->
+                <!-- ERROR NOTIFICATION -->
 
                 <Border
-    Background="#FFF8E9"
-    BorderBrush="#F3DEB5"
-    BorderThickness="1"
-    CornerRadius="7"
-    Padding="12,9"
-    Margin="0,12,0,0"
-    MaxWidth="650"
-    HorizontalAlignment="Left"
-    ToolTip="{Binding ErrorMessage}">
+                    Background="#FFF8E9"
+                    BorderBrush="#F3DEB5"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="12,9"
+                    Margin="0,12,0,0"
+                    MaxWidth="650"
+                    HorizontalAlignment="Left"
+                    ToolTip="{Binding ErrorMessage}">
 
                     <Border.Style>
 
                         <Style TargetType="Border">
 
                             <Setter Property="Visibility"
-                    Value="Visible"/>
+                                    Value="Visible"/>
 
                             <Style.Triggers>
 
                                 <DataTrigger
-                    Binding="{Binding ErrorMessage}"
-                    Value="">
+                                    Binding="{Binding ErrorMessage}"
+                                    Value="">
 
                                     <Setter Property="Visibility"
-                            Value="Collapsed"/>
+                                            Value="Collapsed"/>
+
+                                </DataTrigger>
+
+                                <DataTrigger
+                                    Binding="{Binding ErrorMessage}"
+                                    Value="{x:Null}">
+
+                                    <Setter Property="Visibility"
+                                            Value="Collapsed"/>
 
                                 </DataTrigger>
 
@@ -634,20 +778,20 @@
                     <StackPanel Orientation="Horizontal">
 
                         <TextBlock
-            Text="⚠"
-            FontSize="16"
-            Foreground="#B7791F"
-            VerticalAlignment="Center"
-            Margin="0,0,10,0"/>
+                            Text="⚠"
+                            FontSize="16"
+                            Foreground="#B7791F"
+                            VerticalAlignment="Center"
+                            Margin="0,0,10,0"/>
 
                         <TextBlock
-            Text="{Binding ErrorMessage}"
-            Foreground="#8A641F"
-            FontSize="12"
-            VerticalAlignment="Center"
-            TextTrimming="CharacterEllipsis"
-            TextWrapping="NoWrap"
-            MaxWidth="570"/>
+                            Text="{Binding ErrorMessage}"
+                            Foreground="#8A641F"
+                            FontSize="12"
+                            VerticalAlignment="Center"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="NoWrap"
+                            MaxWidth="570"/>
 
                     </StackPanel>
 
@@ -680,7 +824,9 @@
 
         </Grid>
 
-        <!-- PORTFOLIO SUMMARY -->
+        <!-- ====================================== -->
+        <!-- PORTFOLIO SUMMARY                      -->
+        <!-- ====================================== -->
 
         <ScrollViewer
             Grid.Row="1"
@@ -715,6 +861,7 @@
                             Style="{StaticResource SummaryValueStyle}"/>
 
                     </StackPanel>
+
                 </Border>
 
                 <!-- INVESTED AMOUNT -->
@@ -734,6 +881,7 @@
                             Style="{StaticResource SummaryValueStyle}"/>
 
                     </StackPanel>
+
                 </Border>
 
                 <!-- PRESENT VALUE -->
@@ -753,6 +901,7 @@
                             Style="{StaticResource ProfitValueStyle}"/>
 
                     </StackPanel>
+
                 </Border>
 
                 <!-- UNREALIZED P&L -->
@@ -779,6 +928,7 @@
                             Margin="0,5,0,0"/>
 
                     </StackPanel>
+
                 </Border>
 
                 <!-- TOTAL HOLDINGS -->
@@ -798,12 +948,16 @@
                             Style="{StaticResource SummaryValueStyle}"/>
 
                     </StackPanel>
+
                 </Border>
 
             </Grid>
+
         </ScrollViewer>
 
-        <!-- HOLDINGS SECTION HEADER -->
+        <!-- ====================================== -->
+        <!-- HOLDINGS HEADER                        -->
+        <!-- ====================================== -->
 
         <Grid Grid.Row="2"
               Margin="30,0,30,16">
@@ -842,7 +996,7 @@
 
             </StackPanel>
 
-            <!-- RIGHT: GTT ACTIONS -->
+            <!-- RIGHT -->
 
             <StackPanel
                 Grid.Column="1"
@@ -858,6 +1012,7 @@
                     Margin="0,0,12,0">
 
                     <Border.Style>
+
                         <Style TargetType="Border">
 
                             <Setter Property="Visibility"
@@ -877,6 +1032,7 @@
                             </Style.Triggers>
 
                         </Style>
+
                     </Border.Style>
 
                     <TextBlock
@@ -885,6 +1041,7 @@
                         Foreground="#C04450"
                         FontSize="11"
                         FontWeight="SemiBold"/>
+
                 </Border>
 
                 <!-- MISSING TARGET COUNT -->
@@ -896,6 +1053,7 @@
                     Margin="0,0,12,0">
 
                     <Border.Style>
+
                         <Style TargetType="Border">
 
                             <Setter Property="Visibility"
@@ -915,6 +1073,7 @@
                             </Style.Triggers>
 
                         </Style>
+
                     </Border.Style>
 
                     <TextBlock
@@ -923,6 +1082,7 @@
                         Foreground="#B66B12"
                         FontSize="11"
                         FontWeight="SemiBold"/>
+
                 </Border>
 
                 <!-- SET MISSING TARGETS -->
@@ -945,7 +1105,9 @@
 
         </Grid>
 
-        <!-- HOLDINGS CONTAINER -->
+        <!-- ====================================== -->
+        <!-- HOLDINGS CONTAINER                     -->
+        <!-- ====================================== -->
 
         <Border
             Grid.Row="3"
@@ -1114,34 +1276,106 @@
                             MinWidth="115"
                             Width="0.9*"/>
 
-                        <!-- ACTION / RECOMMENDATION -->
+                        <!-- ================================== -->
+                        <!-- ACTION / RECOMMENDATION            -->
+                        <!-- ================================== -->
 
                         <DataGridTemplateColumn
-    Header="ACTION"
-    SortMemberPath="Recommendation"
-    CanUserSort="True"
-    HeaderStyle="{StaticResource RightHeaderStyle}"
-    MinWidth="145"
-    Width="1*">
+                            Header="ACTION"
+                            SortMemberPath="Recommendation"
+                            CanUserSort="True"
+                            HeaderStyle="{StaticResource RightHeaderStyle}"
+                            MinWidth="145"
+                            Width="1*">
 
                             <DataGridTemplateColumn.CellTemplate>
 
                                 <DataTemplate>
 
                                     <Grid
-                Margin="12,0"
-                VerticalAlignment="Center">
+                                        Margin="12,0"
+                                        VerticalAlignment="Center">
 
-                                        <Border
-                    Style="{StaticResource RecommendationBadgeStyle}">
+                                        <!-- HOLD / NOT EVALUATED -->
+
+                                        <Border>
+
+                                            <Border.Style>
+
+                                                <Style
+                                                    TargetType="Border"
+                                                    BasedOn="{StaticResource RecommendationBadgeStyle}">
+
+                                                    <Setter
+                                                        Property="Visibility"
+                                                        Value="Visible"/>
+
+                                                    <Style.Triggers>
+
+                                                        <DataTrigger
+                                                            Binding="{Binding Recommendation}"
+                                                            Value="Early Sell">
+
+                                                            <Setter
+                                                                Property="Visibility"
+                                                                Value="Collapsed"/>
+
+                                                        </DataTrigger>
+
+                                                    </Style.Triggers>
+
+                                                </Style>
+
+                                            </Border.Style>
 
                                             <TextBlock
-                        Text="{Binding Recommendation}"
-                        Style="{StaticResource RecommendationTextStyle}"
-                        TextWrapping="NoWrap"
-                        VerticalAlignment="Center"/>
+                                                Text="{Binding Recommendation}"
+                                                Style="{StaticResource RecommendationTextStyle}"
+                                                TextWrapping="NoWrap"
+                                                VerticalAlignment="Center"/>
 
                                         </Border>
+
+                                        <!-- CLICKABLE EARLY SELL -->
+
+                                        <Button
+                                            Content="Early Sell"
+                                            Command="{Binding DataContext.EarlySellCommand,
+                                                      RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                            CommandParameter="{Binding}"
+                                            ToolTip="{Binding RecommendationReason}"
+                                            ToolTipService.InitialShowDelay="300"
+                                            ToolTipService.ShowDuration="20000">
+
+                                            <Button.Style>
+
+                                                <Style
+                                                    TargetType="Button"
+                                                    BasedOn="{StaticResource EarlySellButtonStyle}">
+
+                                                    <Setter
+                                                        Property="Visibility"
+                                                        Value="Collapsed"/>
+
+                                                    <Style.Triggers>
+
+                                                        <DataTrigger
+                                                            Binding="{Binding Recommendation}"
+                                                            Value="Early Sell">
+
+                                                            <Setter
+                                                                Property="Visibility"
+                                                                Value="Visible"/>
+
+                                                        </DataTrigger>
+
+                                                    </Style.Triggers>
+
+                                                </Style>
+
+                                            </Button.Style>
+
+                                        </Button>
 
                                     </Grid>
 
@@ -1155,7 +1389,9 @@
 
                 </DataGrid>
 
-                <!-- EMPTY PORTFOLIO -->
+                <!-- ================================== -->
+                <!-- EMPTY PORTFOLIO                   -->
+                <!-- ================================== -->
 
                 <StackPanel
                     HorizontalAlignment="Center"
@@ -1180,7 +1416,9 @@
 
                 </StackPanel>
 
-                <!-- LOADING OVERLAY -->
+                <!-- ================================== -->
+                <!-- LOADING OVERLAY                   -->
+                <!-- ================================== -->
 
                 <Border
                     Background="#EFFFFFFF"

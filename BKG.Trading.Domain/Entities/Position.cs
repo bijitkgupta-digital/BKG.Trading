@@ -18,6 +18,7 @@ public sealed class Position
     public decimal? SellTargetPrice { get; set; }
     public decimal? UpwardMovementNeeded => SellTargetPrice.HasValue && CurrentPrice > 0 ? 100m * (SellTargetPrice.Value - CurrentPrice) / CurrentPrice : null;
     public string Recommendation { get; set; } = "Not Evaluated";
+    public string? RecommendationReason { get; set; }
 
     public Position(StockSymbol symbol, int quantity, decimal averagePrice, decimal currentPrice)
     {

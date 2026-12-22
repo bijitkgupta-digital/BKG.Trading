@@ -309,16 +309,9 @@ public sealed class KiteConnectClient : IBroker
         // ==========================================
 
         var holdingsTask = Task.Run(() => kite.GetHoldings());
-
         var positionsTask = Task.Run(() => kite.GetPositions());
-
-        var marginsTask = Task.Run(() =>
-            kite.GetMargins(Constants.Margin.Equity));
-
-        await Task.WhenAll(
-            holdingsTask,
-            positionsTask,
-            marginsTask);
+        var marginsTask = Task.Run(() => kite.GetMargins(Constants.Margin.Equity));
+        await Task.WhenAll(holdingsTask, positionsTask, marginsTask);
 
 
         // ==========================================
@@ -328,10 +321,7 @@ public sealed class KiteConnectClient : IBroker
         var holdingLots = holdingsTask.Result
 
             // Exclude holdings with no remaining quantity.
-            .Where(h =>
-                !string.IsNullOrWhiteSpace(h.TradingSymbol)
-                && h.Quantity + h.T1Quantity > 0)
-
+            .Where(h => !string.IsNullOrWhiteSpace(h.TradingSymbol) && h.Quantity + h.T1Quantity > 0)
             .Select(h =>
                 new BKG.Trading.Domain.Entities.Position(
                     new StockSymbol(h.TradingSymbol),
@@ -349,16 +339,8 @@ public sealed class KiteConnectClient : IBroker
             // Only include positive open positions.
             // Negative CNC quantities may represent
             // holdings sold during the trading day.
-            .Where(p =>
-                !string.IsNullOrWhiteSpace(p.TradingSymbol)
-                && p.Quantity > 0)
-
-            .Select(p =>
-                new BKG.Trading.Domain.Entities.Position(
-                    new StockSymbol(p.TradingSymbol),
-                    checked((int)p.Quantity),
-                    p.AveragePrice,
-                    p.LastPrice));
+            .Where(p => !string.IsNullOrWhiteSpace(p.TradingSymbol) && p.Quantity > 0)
+            .Select(p => new BKG.Trading.Domain.Entities.Position(new StockSymbol(p.TradingSymbol), checked((int)p.Quantity), p.AveragePrice, p.LastPrice));
 
 
         // ==========================================
@@ -366,15 +348,9 @@ public sealed class KiteConnectClient : IBroker
         // ==========================================
 
         var domainPositions = holdingLots
-
             .Concat(openNetLots)
-
-            .GroupBy(
-                lot => lot.Symbol.Value,
-                StringComparer.OrdinalIgnoreCase)
-
+            .GroupBy(lot => lot.Symbol.Value, StringComparer.OrdinalIgnoreCase)
             .Select(MergeLots)
-
             .Where(position => position.Quantity > 0);
 
 
@@ -383,7 +359,6 @@ public sealed class KiteConnectClient : IBroker
         // ==========================================
 
         UserMargin equityMargins = marginsTask.Result;
-
         var portfolio = new Portfolio(equityMargins.Net);
 
 
@@ -392,18 +367,13 @@ public sealed class KiteConnectClient : IBroker
         // ==========================================
 
         portfolio.ReplacePositions(domainPositions);
-
         return portfolio;
     }
 
     private static BKG.Trading.Domain.Entities.Position MergeLots(IGrouping<string, BKG.Trading.Domain.Entities.Position> group)
     {
         decimal totalQuantity = group.Sum(lot => lot.Quantity);
-
-        decimal weightedAveragePrice =
-            group.Sum(lot => lot.AveragePrice * lot.Quantity)
-            / totalQuantity;
-
+        decimal weightedAveragePrice = group.Sum(lot => lot.AveragePrice * lot.Quantity) / totalQuantity;
         decimal latestPrice = group.Last().CurrentPrice;
 
         return new BKG.Trading.Domain.Entities.Position(

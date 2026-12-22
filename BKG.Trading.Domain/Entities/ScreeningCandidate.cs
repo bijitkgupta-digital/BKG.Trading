@@ -4,7 +4,7 @@ namespace BKG.Trading.Domain.Entities;
 
 public sealed class ScreeningCandidate
 {
-    private const int MinimumRequiredCandles = 250;
+    private const int MinimumRequiredCandles = 220;
     public StockSymbol Symbol { get; }
     public Indicators? Indicators { get; init; }
     public decimal CurrentPrice { get; init; }

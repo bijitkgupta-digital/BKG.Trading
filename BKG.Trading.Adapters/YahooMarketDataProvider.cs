@@ -1,5 +1,5 @@
 using BKG.Trading.Applications.Contracts;
-using BKG.Trading.Domain.Entity;
+using Domain = BKG.Trading.Domain;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
@@ -8,16 +8,13 @@ namespace BKG.Trading.Adapters;
 public sealed class YahooMarketDataProvider : IMarketDataProvider
 {
     private readonly HttpClient _httpClient;
-    private readonly TradingSettings _settings;
+    private readonly YahooMarketDataOptions _options;
     private readonly ILogger<YahooMarketDataProvider> _logger;
 
-    public YahooMarketDataProvider(
-        HttpClient httpClient,
-        TradingSettings settings,
-        ILogger<YahooMarketDataProvider> logger)
+    public YahooMarketDataProvider(HttpClient httpClient, YahooMarketDataOptions options, ILogger<YahooMarketDataProvider> logger)
     {
         _httpClient = httpClient;
-        _settings = settings;
+        _options = options;
         _logger = logger;
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
     }
@@ -26,8 +23,8 @@ public sealed class YahooMarketDataProvider : IMarketDataProvider
     {
         string yahooSymbol = ConvertToYahooSymbol(symbol);
         string url =
-            $"{_settings.YahooChartEndpoint.TrimEnd('/')}/{Uri.EscapeDataString(yahooSymbol)}" +
-            $"?interval={Uri.EscapeDataString(_settings.YahooInterval)}&range={Uri.EscapeDataString(_settings.YahooRange)}";
+            $"{_options.ChartEndpoint.TrimEnd('/')}/{Uri.EscapeDataString(yahooSymbol)}" +
+            $"?interval={Uri.EscapeDataString(_options.QuoteInterval)}&range={Uri.EscapeDataString(_options.QuoteRange)}";
         string json = await _httpClient.GetStringAsync(url);
 
         using JsonDocument document = JsonDocument.Parse(json);
@@ -54,14 +51,12 @@ public sealed class YahooMarketDataProvider : IMarketDataProvider
         return result;
     }
 
-    public async Task<IReadOnlyList<Candle>> GetHistoryAsync(string symbol, int days = 300)
+    public async Task<IReadOnlyList<Domain.ValueObjects.Candle>> GetHistoryAsync(string symbol, int days = 300)
     {
         try
         {
-            string yahooSymbol = string.Equals(symbol, "^NSEI", StringComparison.Ordinal)
-                ? symbol
-                : ConvertToYahooSymbol(symbol);
-            string url = $"{_settings.YahooChartEndpoint.TrimEnd('/')}/{Uri.EscapeDataString(yahooSymbol)}?range={days}d&interval=1d";
+            string yahooSymbol = string.Equals(symbol, "^NSEI", StringComparison.Ordinal) ? symbol : ConvertToYahooSymbol(symbol);
+            string url = $"{_options.ChartEndpoint.TrimEnd('/')}/{Uri.EscapeDataString(yahooSymbol)}?range={days}d&interval=1d";
             using HttpResponseMessage response = await _httpClient.GetAsync(url);
             response.EnsureSuccessStatusCode();
             string json = await response.Content.ReadAsStringAsync();
@@ -75,7 +70,7 @@ public sealed class YahooMarketDataProvider : IMarketDataProvider
             JsonElement lows = quote.GetProperty("low");
             JsonElement closes = quote.GetProperty("close");
             JsonElement volumes = quote.GetProperty("volume");
-            var candles = new List<Candle>();
+            var candles = new List<Domain.ValueObjects.Candle>();
 
             for (int i = 0; i < timestamps.GetArrayLength(); i++)
             {
@@ -84,30 +79,28 @@ public sealed class YahooMarketDataProvider : IMarketDataProvider
                     continue;
                 }
 
-                candles.Add(new Candle
-                {
-                    Date = DateTimeOffset.FromUnixTimeSeconds(timestamps[i].GetInt64()).DateTime,
-                    Open = opens[i].GetDecimal(),
-                    High = highs[i].GetDecimal(),
-                    Low = lows[i].GetDecimal(),
-                    Close = closes[i].GetDecimal(),
-                    Volume = volumes[i].GetInt64()
-                });
+                candles.Add(new Domain.ValueObjects.Candle
+                (
+                    DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(timestamps[i].GetInt64()).UtcDateTime),
+                    opens[i].GetDecimal(),
+                    highs[i].GetDecimal(),
+                    lows[i].GetDecimal(),
+                    closes[i].GetDecimal(),
+                    volumes[i].GetInt64()
+                ));
             }
 
-            await Task.Delay(_settings.BuyOrderPlacementDelayMilliseconds);
             return candles;
         }
         catch
         {
-            _logger.LogInformation("Yahoo LTP fetch failed for Symbol - {symbol}", symbol);
-            await Task.Delay(3 * _settings.BuyOrderPlacementDelayMilliseconds);
+            _logger.LogWarning("Yahoo historical data retrieval failed for - {symbol}", symbol);
             return [];
         }
     }
 
     private string ConvertToYahooSymbol(string symbol)
     {
-        return $"{symbol}{_settings.YahooExchangeSuffix}";
+        return $"{symbol}{_options.ExchangeSuffix}";
     }
 }

@@ -54,6 +54,7 @@ public partial class App : System.Windows.Application
 
             builder.Services.AddBrokerAuthentication(requestTokenInput.Read);
             builder.Services.AddBroker();
+            builder.Services.AddMarketDataProvider(builder.Configuration);
 
 
             // ==========================================
@@ -63,7 +64,7 @@ public partial class App : System.Windows.Application
             builder.Services.AddAuthenticationFacade();
             builder.Services.AddPortfolioFacade();
             builder.Services.AddSalesFacade();
-            builder.Services.AddPurchaseFacade();
+            //builder.Services.AddPurchaseFacade();
 
 
             // ==========================================

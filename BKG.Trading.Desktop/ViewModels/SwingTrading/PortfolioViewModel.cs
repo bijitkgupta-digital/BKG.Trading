@@ -49,94 +49,41 @@ public partial class PortfolioViewModel : ObservableObject
     // PORTFOLIO SUMMARY
     // ==========================================
 
-    public decimal AvailableCash =>
-        _portfolio?.AvailableCash ?? 0m;
-
-    public decimal InvestedAmount =>
-        _portfolio?.InvestedAmount ?? 0m;
-
-    public decimal PresentValue =>
-        _portfolio?.PresentValue ?? 0m;
-
-    public decimal ProfitAmount =>
-        _portfolio?.ProfitAmount ?? 0m;
-
-    public int TotalHoldings =>
-        _portfolio?.Positions.Count ?? 0;
-
-    public decimal ProfitPercentage =>
-        InvestedAmount > 0
-            ? ProfitAmount / InvestedAmount * 100m
-            : 0m;
-
-    public bool IsProfitable =>
-        ProfitAmount >= 0;
-
-    public bool IsLoss =>
-        ProfitAmount < 0;
-
-    public bool HasHoldings =>
-        TotalHoldings > 0;
-
-    public bool HasNoHoldings =>
-        TotalHoldings == 0;
+    public decimal AvailableCash => _portfolio?.AvailableCash ?? 0m;
+    public decimal InvestedAmount => _portfolio?.InvestedAmount ?? 0m;
+    public decimal PresentValue => _portfolio?.PresentValue ?? 0m;
+    public decimal ProfitAmount => _portfolio?.ProfitAmount ?? 0m;
+    public int TotalHoldings => _portfolio?.Positions.Count ?? 0;
+    public decimal ProfitPercentage => InvestedAmount > 0 ? ProfitAmount / InvestedAmount * 100m : 0m;
+    public bool IsProfitable => ProfitAmount >= 0;
+    public bool IsLoss => ProfitAmount < 0;
+    public bool HasHoldings => TotalHoldings > 0;
+    public bool HasNoHoldings => TotalHoldings == 0;
 
     // ==========================================
     // SELL TARGET SUMMARY
     // ==========================================
 
-    public int PositionsWithSellTarget =>
-        AreSellTargetsLoaded
-            ? Positions.Count(x => x.SellTargetPrice.HasValue)
-            : 0;
-
-    public int PositionsWithoutSellTarget =>
-        AreSellTargetsLoaded
-            ? Positions.Count(x => !x.SellTargetPrice.HasValue)
-            : 0;
-
-    public bool HasMissingSellTargets =>
-        AreSellTargetsLoaded &&
-        PositionsWithoutSellTarget > 0;
-
-    public bool CanManageSellTargets =>
-        !IsLoading &&
-        AreSellTargetsLoaded &&
-        !string.IsNullOrWhiteSpace(_accountId);
-
-    public bool CanSetMissingSellTargets =>
-        CanManageSellTargets &&
-        HasMissingSellTargets;
+    public int PositionsWithSellTarget => AreSellTargetsLoaded ? Positions.Count(x => x.SellTargetPrice.HasValue) : 0;
+    public int PositionsWithoutSellTarget => AreSellTargetsLoaded ? Positions.Count(x => !x.SellTargetPrice.HasValue) : 0;
+    public bool HasMissingSellTargets => AreSellTargetsLoaded && PositionsWithoutSellTarget > 0;
+    public bool CanManageSellTargets => !IsLoading && AreSellTargetsLoaded && !string.IsNullOrWhiteSpace(_accountId);
+    public bool CanSetMissingSellTargets => CanManageSellTargets && HasMissingSellTargets;
 
     // ==========================================
     // EARLY SELL SIGNAL SUMMARY
     // ==========================================
 
-    public int EarlySellCount =>
-        AreEarlySellSignalsLoaded
-            ? Positions.Count(x => x.Recommendation == "Early Sell")
-            : 0;
-
-    public int HoldCount =>
-        AreEarlySellSignalsLoaded
-            ? Positions.Count(x => x.Recommendation == "Hold")
-            : 0;
-
-    public int NotEvaluatedCount =>
-        Positions.Count(x => x.Recommendation == "Not Evaluated");
-
-    public bool HasEarlySellSignals =>
-        EarlySellCount > 0;
+    public int EarlySellCount => AreEarlySellSignalsLoaded ? Positions.Count(x => x.Recommendation == "Early Sell") : 0;
+    public int HoldCount => AreEarlySellSignalsLoaded ? Positions.Count(x => x.Recommendation == "Hold") : 0;
+    public int NotEvaluatedCount => Positions.Count(x => x.Recommendation == "Not Evaluated");
+    public bool HasEarlySellSignals => EarlySellCount > 0;
 
     // ==========================================
     // CONSTRUCTOR
     // ==========================================
 
-    public PortfolioViewModel(
-        IPortfolioFacade portfolioFacade,
-        ISalesFacade salesFacade,
-        ILogger<PortfolioViewModel> logger,
-        IConfirmationService confirmationService)
+    public PortfolioViewModel(IPortfolioFacade portfolioFacade, ISalesFacade salesFacade, ILogger<PortfolioViewModel> logger, IConfirmationService confirmationService)
     {
         _portfolioFacade = portfolioFacade;
         _salesFacade = salesFacade;
@@ -245,38 +192,33 @@ public partial class PortfolioViewModel : ObservableObject
         }
 
         // ------------------------------------------
-        // 3. Reset sell-target information
+        // 3. Reset position information
         // ------------------------------------------
 
         foreach (Position position in portfolio.Positions)
         {
             position.SellTargetPrice = null;
             position.Recommendation = "Not Evaluated";
+            position.RecommendationReason = null;
         }
 
         // ------------------------------------------
-        // 4. Associate targets with current positions
+        // 4. Associate targets with positions
         // ------------------------------------------
 
         foreach (var sellTarget in sellTargets)
         {
-            Position? position =
-                portfolio.Positions.FirstOrDefault(x =>
-                    Equals(
-                        x.Symbol,
-                        sellTarget.Position.Symbol));
+            Position? position = portfolio.Positions.FirstOrDefault(x => Equals(x.Symbol, sellTarget.Position.Symbol));
 
             if (position is null)
                 continue;
 
             if (position.SellTargetPrice.HasValue)
             {
-                throw new InvalidOperationException(
-                    $"Multiple sell targets found for {position.Symbol}.");
+                throw new InvalidOperationException($"Multiple sell targets found for {position.Symbol}.");
             }
 
-            position.SellTargetPrice =
-                sellTarget.TargetPrice;
+            position.SellTargetPrice = sellTarget.TargetPrice;
         }
 
         if (loadVersion != _loadVersion)
@@ -291,27 +233,24 @@ public partial class PortfolioViewModel : ObservableObject
 
         try
         {
-            var earlySellSignals =
-                await _salesFacade.GetEarlySellSignalsAsync(accountId);
+            var earlySellSignals = await _salesFacade.GetEarlySellSignalsAsync(portfolio.Positions);
 
             if (loadVersion != _loadVersion)
                 return;
 
             if (earlySellSignals is null)
             {
-                throw new InvalidOperationException(
-                    "Early-sell signal response was null.");
+                throw new InvalidOperationException( "Early-sell signal response was null.");
             }
 
             // --------------------------------------
-            // 6. Mark all positions as Hold
+            // 6. Initialize recommendations
             // --------------------------------------
-
-            // Only mark Hold after successful evaluation.
 
             foreach (Position position in portfolio.Positions)
             {
-                position.Recommendation = "Hold";
+                position.Recommendation = "Not Evaluated";
+                position.RecommendationReason = null;
             }
 
             // --------------------------------------
@@ -320,16 +259,19 @@ public partial class PortfolioViewModel : ObservableObject
 
             foreach (var signal in earlySellSignals)
             {
-                Position? position =
-                    portfolio.Positions.FirstOrDefault(x =>
-                        Equals(
-                            x.Symbol,
-                            signal.Position.Symbol));
+                Position? position = portfolio.Positions.FirstOrDefault(x => Equals(x.Symbol, signal.Position.Symbol));
 
                 if (position is null)
                     continue;
 
-                position.Recommendation = "Early Sell";
+                position.Recommendation = signal.ShouldSell switch
+                {
+                    true => "Early Sell",
+                    false => "Hold",
+                    null => "Not Evaluated"
+                };
+
+                position.RecommendationReason = signal.Reason;
             }
 
             signalsLoaded = true;
@@ -339,20 +281,14 @@ public partial class PortfolioViewModel : ObservableObject
             if (loadVersion != _loadVersion)
                 return;
 
-            _logger.LogError(
-                ex,
-                "Failed to retrieve early-sell signals for {AccountId}",
-                accountId);
+            _logger.LogError(ex, "Failed to retrieve early-sell signals for {AccountId}", accountId);
 
-            signalError =
-                "Portfolio loaded, but early-sell recommendations " +
-                "could not be evaluated. " + ex.Message;
-
-            // Do not display Hold when evaluation failed.
+            signalError = "Portfolio loaded, but early-sell recommendations " + "could not be evaluated. " + ex.Message;
 
             foreach (Position position in portfolio.Positions)
             {
                 position.Recommendation = "Not Evaluated";
+                position.RecommendationReason = null;
             }
         }
 
@@ -368,11 +304,9 @@ public partial class PortfolioViewModel : ObservableObject
         Positions = new ObservableCollection<Position>(portfolio.Positions);
 
         AreSellTargetsLoaded = true;
-
         AreEarlySellSignalsLoaded = signalsLoaded;
 
         LastRefreshed = DateTime.Now;
-
         ErrorMessage = signalError;
 
         NotifyPortfolioChanged();
@@ -494,7 +428,9 @@ public partial class PortfolioViewModel : ObservableObject
             {
                 ErrorMessage = string.IsNullOrWhiteSpace(ErrorMessage)
                     ? operationError
-                    : operationError + Environment.NewLine + ErrorMessage;
+                    : operationError +
+                      Environment.NewLine +
+                      ErrorMessage;
             }
         }
     }
@@ -535,24 +471,17 @@ public partial class PortfolioViewModel : ObservableObject
 
         try
         {
-            await _salesFacade.SetSellTargetsAsync(accountId);
+            await _salesFacade.SetSellTargetsAsync(accountId, Positions.ToArray());
 
             shouldRefresh = true;
 
-            _logger.LogInformation(
-                "Missing sell-target operation completed for {AccountId}",
-                accountId);
+            _logger.LogInformation("Missing sell-target operation completed for {AccountId}", accountId);
         }
         catch (Exception ex)
         {
-            _logger.LogError(
-                ex,
-                "Failed to set missing sell targets for {AccountId}",
-                accountId);
+            _logger.LogError(ex, "Failed to set missing sell targets for {AccountId}", accountId);
 
-            ErrorMessage =
-                "Unable to complete missing sell-target creation. " +
-                ex.Message;
+            ErrorMessage = "Unable to complete missing sell-target creation. " + ex.Message;
 
             // Some targets might have been set before failure.
             shouldRefresh = true;
@@ -574,7 +503,120 @@ public partial class PortfolioViewModel : ObservableObject
             {
                 ErrorMessage = string.IsNullOrWhiteSpace(ErrorMessage)
                     ? operationError
-                    : operationError + Environment.NewLine + ErrorMessage;
+                    : operationError +
+                      Environment.NewLine +
+                      ErrorMessage;
+            }
+        }
+    }
+
+    // ==========================================
+    // EARLY SELL - MARKET ORDER
+    // ==========================================
+
+    [RelayCommand]
+    private async Task EarlySellAsync(Position? position)
+    {
+        // ------------------------------------------
+        // 1. Validate selected position
+        // ------------------------------------------
+
+        if (position is null ||
+            IsLoading ||
+            string.IsNullOrWhiteSpace(_accountId) ||
+            position.Recommendation != "Early Sell" ||
+            position.Quantity <= 0 ||
+            !Positions.Contains(position))
+        {
+            return;
+        }
+
+        string accountId = _accountId;
+
+        // ------------------------------------------
+        // 2. Confirm market sell
+        // ------------------------------------------
+
+        bool confirmed = _confirmationService.Confirm(
+            "Confirm Early Sell",
+            $"Stock: {position.Symbol}\n" +
+            $"Quantity: {position.Quantity}\n" +
+            $"Average Price: ₹{position.AveragePrice:N2}\n" +
+            $"Current Price: ₹{position.CurrentPrice:N2}\n\n" +
+            $"Reason: {position.RecommendationReason}\n\n" +
+            "Place a MARKET SELL order for this position?");
+
+        if (!confirmed)
+            return;
+
+        // ------------------------------------------
+        // 3. Revalidate before submission
+        // ------------------------------------------
+
+        if (IsLoading || _accountId != accountId || !Positions.Contains(position) || position.Recommendation != "Early Sell" || position.Quantity <= 0)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        ErrorMessage = string.Empty;
+
+        bool shouldRefresh = false;
+
+        try
+        {
+            // --------------------------------------
+            // 4. Submit market sell order
+            // --------------------------------------
+
+            await _salesFacade.MarketSellAsync(accountId, [position]);
+
+            shouldRefresh = true;
+
+            _logger.LogInformation(
+                "Early sell market order submitted. " + "Account={AccountId}, " + "Symbol={Symbol}, " + "Quantity={Quantity}, ",
+                accountId,
+                position.Symbol,
+                position.Quantity);
+        }
+        catch (Exception ex)
+        {
+            // --------------------------------------
+            // 5. Handle order submission failure
+            // --------------------------------------
+
+            _logger.LogError(ex, "Early sell market order failed for {Symbol}", position.Symbol);
+
+            ErrorMessage = $"Unable to place market sell order for {position.Symbol}. " + ex.Message;
+
+            // Broker state may have changed even
+            // if the submission returned an error.
+            shouldRefresh = true;
+        }
+        finally
+        {
+            if (_accountId == accountId)
+                IsLoading = false;
+        }
+
+        // ------------------------------------------
+        // 6. Refresh portfolio
+        // ------------------------------------------
+
+        if (shouldRefresh && _accountId == accountId)
+        {
+            string operationError = ErrorMessage;
+
+            await LoadAsync(accountId);
+
+            if (!string.IsNullOrWhiteSpace(operationError) &&
+                _accountId == accountId)
+            {
+                ErrorMessage = string.IsNullOrWhiteSpace(ErrorMessage)
+                    ? operationError
+                    : operationError +
+                      Environment.NewLine +
+                      ErrorMessage;
             }
         }
     }
@@ -586,13 +628,11 @@ public partial class PortfolioViewModel : ObservableObject
     public void Clear()
     {
         _loadVersion++;
-
         _accountId = null;
 
         ClearPortfolioData();
 
         ErrorMessage = string.Empty;
-
         IsLoading = false;
     }
 
@@ -603,7 +643,6 @@ public partial class PortfolioViewModel : ObservableObject
         Positions = [];
 
         AreSellTargetsLoaded = false;
-
         AreEarlySellSignalsLoaded = false;
 
         LastRefreshed = null;

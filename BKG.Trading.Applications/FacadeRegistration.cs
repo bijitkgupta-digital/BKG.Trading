@@ -1,4 +1,5 @@
 ﻿using BKG.Trading.Applications.Facades;
+using BKG.Trading.Domain.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BKG.Trading.Applications;
@@ -32,7 +33,8 @@ public static class FacadeRegistration
     public static IServiceCollection AddSalesFacade(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-
+        // Domain service for early-exit sell recommendations
+        services.AddTransient<ISellSignalService, EarlyExitSellSignalService>();
         services.AddTransient<ISalesFacade, SalesFacade>();
 
         return services;

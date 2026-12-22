@@ -61,12 +61,8 @@ namespace BKG.Trading.Applications.Facades
                 if (history.Count < 250)
                     continue;
 
-                // Convert legacy adapter candles into
-                // the new Domain Candle value objects.
-                var candles = history.Select(c => new Candle(DateOnly.FromDateTime(c.Date), c.Open, c.High, c.Low, c.Close, c.Volume)).ToArray();
-
                 // 6. Calculate indicators.
-                ScreeningCandidate candidate = new ScreeningCandidate(symbol, candles);
+                ScreeningCandidate candidate = new ScreeningCandidate(symbol, history);
 
                 // 7. Calculate score.
                 decimal score = _candidateScoringService.CalculateScore(candidate);
