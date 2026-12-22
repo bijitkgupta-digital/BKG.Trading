@@ -4,17 +4,21 @@ namespace BKG.Trading.Domain.Services;
 
 public sealed class EqualSplitCapitalAllocationService : ICapitalAllocationService
 {
-    public IReadOnlyCollection<AllocationResult> Allocate(Portfolio portfolio, IReadOnlyCollection<AllocationCandidate> candidates)
+    public IReadOnlyCollection<AllocationResult> Allocate(Portfolio portfolio, IReadOnlyCollection<AllocationCandidate> candidates, decimal maximumPositionSize)
     {
         ArgumentNullException.ThrowIfNull(portfolio);
         ArgumentNullException.ThrowIfNull(candidates);
-        if (!candidates.Any())
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPositionSize);
+
+        if (candidates.Count == 0)
             throw new InvalidOperationException("At least one candidate is required.");
         if (portfolio.AvailableCash <= 0)
             throw new InvalidOperationException("Available cash must be greater than zero.");
 
-        var allocationPerCandidate = Math.Round(portfolio.AvailableCash / candidates.Count, 2);
+        var rawAllocation = portfolio.AvailableCash / candidates.Count;
+        var cappedAllocation = Math.Round(Math.Min(rawAllocation, maximumPositionSize), 2);
 
-        return candidates.Select(x => new AllocationResult(x.Symbol, allocationPerCandidate, x.CurrentPrice)).ToList();
+        return [.. candidates.Select(x => new AllocationResult(x.Symbol, cappedAllocation, x.CurrentPrice))];
     }
+
 }

@@ -25,7 +25,9 @@ public static class FacadeRegistration
     public static IServiceCollection AddPurchaseFacade(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-
+        services.AddTransient<ICapitalAllocationService, EqualSplitCapitalAllocationService>();
+        services.AddTransient<ICandidateSelectionService, ExistingHoldingExclusionCandidateSelectionService>();
+        services.AddTransient<ICandidateScoringService, SwingTradingCandidateScoringService>();
         services.AddTransient<IPurchaseFacade, PurchaseFacade>();
 
         return services;
