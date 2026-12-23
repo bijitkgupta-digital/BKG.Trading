@@ -32,7 +32,10 @@ public partial class App : System.Windows.Application
                 {
                     ContentRootPath = AppContext.BaseDirectory
                 });
-
+            builder.Configuration
+                .AddJsonFile("appsettings.StockUniverse.json", optional: false, reloadOnChange: true)
+                .AddJsonFile("appsettings.Bijit_Kumar_Gupta.json", optional: false, reloadOnChange: true)
+                .AddJsonFile("appsettings.Sayantani_Koley.json", optional: false, reloadOnChange: true);
 
             // ==========================================
             // 2. VALIDATE CONFIGURATION
