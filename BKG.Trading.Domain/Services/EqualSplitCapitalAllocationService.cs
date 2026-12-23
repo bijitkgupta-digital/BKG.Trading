@@ -18,7 +18,7 @@ public sealed class EqualSplitCapitalAllocationService : ICapitalAllocationServi
         var rawAllocation = portfolio.AvailableCash / candidates.Count;
         var cappedAllocation = Math.Round(Math.Min(rawAllocation, maximumPositionSize), 2);
 
-        return [.. candidates.Select(x => new AllocationResult(x.Symbol, cappedAllocation, x.CurrentPrice))];
+        return [.. candidates.Select(x => new AllocationResult(x, cappedAllocation)).OrderByDescending(x => x.Candidate.Score)];
     }
 
 }

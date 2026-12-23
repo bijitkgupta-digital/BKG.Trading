@@ -1,14 +1,7 @@
 ﻿namespace BKG.Trading.Domain.ValueObjects;
 
+// Shared technical settings only. Account-specific trading rules are under Accounts:{accountId}.
 public sealed record SwingTradingSettings
 {
-    public decimal MinimumScore { get; init; }
-
-    public decimal TargetProfitPercent { get; init; }
-
-    public decimal MinimumRsi { get; init; }
-
-    public decimal MinimumVolumeRatio { get; init; }
-
     public int MinimumRequiredCandles { get; init; }
 }

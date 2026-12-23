@@ -138,7 +138,7 @@ public partial class PortfolioViewModel : ObservableObject
         try
         {
             // Reuse the portfolio already loaded above; no second broker positions request.
-            var signals = await _salesFacade.GetEarlySellSignalsAsync(portfolio.Positions);
+            var signals = await _salesFacade.GetEarlySellSignalsAsync(accountId, portfolio.Positions);
             if (version != _loadVersion) return;
             if (signals is null) throw new InvalidOperationException("Early-sell signal response was null.");
 
@@ -208,7 +208,7 @@ public partial class PortfolioViewModel : ObservableObject
             //    return;
             //}
 
-            var dialog = new PurchaseOptionsDialog(eligible);
+            var dialog = new PurchaseOptionsDialog(eligible, AvailableCash);
             if (Application.Current?.MainWindow is Window owner && owner != dialog)
                 dialog.Owner = owner;
             if (dialog.ShowDialog() != true) return;
@@ -217,7 +217,7 @@ public partial class PortfolioViewModel : ObservableObject
             if (selected.Count == 0) return;
             decimal estimated = selected.Sum(x => x.ActualInvestment);
             string details = string.Join(Environment.NewLine,
-                selected.Select(x => $"{x.Symbol.Value}: {x.Quantity} × ₹{x.CurrentPrice:N2} = ₹{x.ActualInvestment:N2}"));
+                selected.Select(x => $"{x.Candidate.Symbol.Value}: {x.Quantity} × ₹{x.Candidate.CurrentPrice:N2} = ₹{x.ActualInvestment:N2}"));
             bool confirmed = _confirmationService.Confirm(
                 "Confirm Market Purchase",
                 $"Account: {accountId}\n\n{details}\n\nEstimated investment: ₹{estimated:N2}\n\n" +
@@ -333,6 +333,12 @@ public partial class PortfolioViewModel : ObservableObject
         }
         finally { if (_accountId == accountId) IsLoading = false; }
         await RefreshAfterOperationAsync(accountId);
+    }
+
+    [RelayCommand]
+    private void DismissError()
+    {
+        ErrorMessage = string.Empty;
     }
 
     private async Task RefreshAfterOperationAsync(string accountId)

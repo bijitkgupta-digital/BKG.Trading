@@ -1,4 +1,5 @@
-﻿using BKG.Trading.Applications.Contracts;
+﻿using BKG.Trading.Applications.Configuration;
+using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.Services;
 using BKG.Trading.Domain.ValueObjects;
@@ -18,6 +19,7 @@ public class PurchaseFacade : IPurchaseFacade
     private readonly ICandidateScoringService _candidateScoringService;
     private readonly ICapitalAllocationService _capitalAllocationService;
     private readonly IConfiguration _configuration;
+    private readonly AccountScreeningRules _accountScreeningRules;
 
     public PurchaseFacade(
         IBroker broker,
@@ -25,7 +27,8 @@ public class PurchaseFacade : IPurchaseFacade
         ICandidateSelectionService candidateSelectionService,
         ICandidateScoringService candidateScoringService,
         ICapitalAllocationService capitalAllocationService,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        AccountScreeningRules accountScreeningRules)
     {
         _broker = broker ?? throw new ArgumentNullException(nameof(broker));
         _marketDataProvider = marketDataProvider ?? throw new ArgumentNullException(nameof(marketDataProvider));
@@ -33,11 +36,18 @@ public class PurchaseFacade : IPurchaseFacade
         _candidateScoringService = candidateScoringService ?? throw new ArgumentNullException(nameof(candidateScoringService));
         _capitalAllocationService = capitalAllocationService ?? throw new ArgumentNullException(nameof(capitalAllocationService));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _accountScreeningRules = accountScreeningRules ?? throw new ArgumentNullException(nameof(accountScreeningRules));
     }
 
     public async Task<IReadOnlyCollection<AllocationResult>> GetPurchasePlanAsync(string accountId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+
+        var buyRules = _accountScreeningRules.GetBuy(accountId);
+
+        int minimumRequiredCandles = _accountScreeningRules.MinimumRequiredCandles;
+
+        decimal minimumScore = buyRules.MinimumPurchaseScore;
 
         Portfolio portfolio = await _broker.GetPortfolioAsync(accountId) ?? throw new InvalidOperationException("Portfolio not found.");
 
@@ -62,7 +72,6 @@ public class PurchaseFacade : IPurchaseFacade
         if (eligibleSymbols.Count == 0)
             return [];
 
-        decimal minimumScore = _configuration.GetValue<decimal>("SwingTrading:MinimumPurchaseScore");
         if (minimumScore < 0m || minimumScore > 100m)
             throw new InvalidOperationException("MinimumPurchaseScore must be between 0 and 100.");
 
@@ -76,8 +85,8 @@ public class PurchaseFacade : IPurchaseFacade
                 if (history.Count < MinimumHistoryCandles)
                     return null;
 
-                ScreeningCandidate candidate = new(symbol, history);
-                decimal score = _candidateScoringService.CalculateScore(candidate);
+                ScreeningCandidate candidate = new(symbol, history, minimumRequiredCandles);
+                decimal score = _candidateScoringService.CalculateScore(candidate, buyRules);
                 if (score < minimumScore || candidate.CurrentPrice <= 0m)
                     return null;
 
@@ -110,7 +119,7 @@ public class PurchaseFacade : IPurchaseFacade
         ArgumentNullException.ThrowIfNull(allocations);
 
         decimal maximumPositionSize = GetMaximumPositionSize(accountId);
-        var valid = allocations.Where(a => a is not null && a.Quantity > 0 && !string.IsNullOrWhiteSpace(a.Symbol.Value)).ToArray();
+        var valid = allocations.Where(a => a is not null && a.Quantity > 0 && !string.IsNullOrWhiteSpace(a.Candidate.Symbol.Value)).ToArray();
 
         if (valid.Length == 0)
             return;
@@ -125,12 +134,12 @@ public class PurchaseFacade : IPurchaseFacade
             throw new InvalidOperationException($"Estimated investment ({estimatedInvestment:N2}) exceeds available cash ({availableCash:N2}).");
 
         // Reject duplicate symbols in a submitted purchase batch.
-        if (valid.Select(a => a.Symbol.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() != valid.Length)
+        if (valid.Select(a => a.Candidate.Symbol.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() != valid.Length)
             throw new InvalidOperationException("Duplicate symbols were found in the purchase allocations.");
 
         foreach (AllocationResult allocation in valid)
         {
-            await _broker.PlaceMarketBuyOrderAsync(accountId, allocation.Symbol.Value.Trim().ToUpperInvariant(), allocation.Quantity);
+            await _broker.PlaceMarketBuyOrderAsync(accountId, allocation.Candidate.Symbol.Value.Trim().ToUpperInvariant(), allocation.Quantity);
         }
     }
 

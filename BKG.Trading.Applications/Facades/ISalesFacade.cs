@@ -6,7 +6,7 @@ namespace BKG.Trading.Applications.Facades
     public interface ISalesFacade
     {
         Task<IReadOnlyCollection<SellSignal>> GetEarlySellSignalsAsync(string accountId);
-        Task<IReadOnlyCollection<SellSignal>> GetEarlySellSignalsAsync(IReadOnlyCollection<Position> positions);
+        Task<IReadOnlyCollection<SellSignal>> GetEarlySellSignalsAsync(string accountId, IReadOnlyCollection<Position> positions);
         Task MarketSellAsync(string accountId, IReadOnlyCollection<Position> positions);
         Task<IReadOnlyCollection<SellTarget>> GetSellTargetsAsync(string accountId);
         Task<decimal?> GetSellTargetAsync(string accountId, Position position);

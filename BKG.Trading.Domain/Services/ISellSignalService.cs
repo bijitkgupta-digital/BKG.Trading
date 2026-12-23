@@ -1,10 +1,8 @@
 ﻿using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.ValueObjects;
+namespace BKG.Trading.Domain.Services;
 
-namespace BKG.Trading.Domain.Services
+public interface ISellSignalService
 {
-    public interface ISellSignalService
-    {
-        SellSignal Evaluate(Position position, ScreeningCandidate candidate);
-    }
+    SellSignal Evaluate(Position position, ScreeningCandidate candidate, SellScreeningOptions options);
 }

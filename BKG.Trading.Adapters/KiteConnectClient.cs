@@ -79,11 +79,7 @@ public sealed class KiteConnectClient : IBroker
         ArgumentNullException.ThrowIfNull(position);
 
         if (position.Quantity <= 0)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(position),
-                "Market sell quantity must be greater than zero.");
-        }
+            throw new ArgumentOutOfRangeException(nameof(position), "Market sell quantity must be greater than zero.");
 
         var kite = await _sessionProvider.GetActiveSessionAsync(accountId);
 
@@ -98,11 +94,7 @@ public sealed class KiteConnectClient : IBroker
             Validity: Constants.Validity.Day,
             Variety: Constants.Variety.Regular));
 
-        _logger?.LogInformation(
-            "Placed market sell order. Symbol={Symbol}, Quantity={Quantity}, OrderId={OrderId}",
-            position.Symbol.Value,
-            position.Quantity,
-            response.OrderId);
+        _logger?.LogInformation("Placed market sell order. Symbol={Symbol}, Quantity={Quantity}, OrderId={OrderId}", position.Symbol.Value, position.Quantity, response.OrderId);
 
         return response.OrderId;
     }

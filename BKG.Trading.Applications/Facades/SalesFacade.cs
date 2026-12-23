@@ -1,4 +1,5 @@
 ﻿
+using BKG.Trading.Applications.Configuration;
 using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.Services;
@@ -11,18 +12,23 @@ namespace BKG.Trading.Applications.Facades
         private readonly IBroker _broker;
         private readonly ISellSignalService _sellSignalService;
         private readonly IMarketDataProvider _marketDataProvider;
+        private readonly AccountScreeningRules _accountScreeningRules;
 
-        public SalesFacade(IBroker broker, ISellSignalService sellSignalService, IMarketDataProvider marketDataProvider)
+        public SalesFacade(IBroker broker, ISellSignalService sellSignalService, IMarketDataProvider marketDataProvider, AccountScreeningRules accountScreeningRules)
         {
             _broker = broker ?? throw new ArgumentNullException(nameof(broker));
             _sellSignalService = sellSignalService ?? throw new ArgumentNullException(nameof(sellSignalService));
             _marketDataProvider = marketDataProvider ?? throw new ArgumentNullException(nameof(marketDataProvider));
+            _accountScreeningRules = accountScreeningRules ?? throw new ArgumentNullException(nameof(accountScreeningRules));
         }
 
         public async Task<IReadOnlyCollection<SellSignal>> GetEarlySellSignalsAsync(string accountId)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+            var sellRules = _accountScreeningRules.GetSell(accountId);
 
+            int minimumRequiredCandles =
+                _accountScreeningRules.MinimumRequiredCandles;
             var positions = await _broker.GetPositionsAsync(accountId);
 
             var signals = await Task.WhenAll(positions.Select(async p =>
@@ -30,8 +36,8 @@ namespace BKG.Trading.Applications.Facades
                     try
                     {
                         var history = await _marketDataProvider.GetHistoryAsync(p.Symbol.Value, 250);
-                        var candidate = new ScreeningCandidate(p.Symbol, history);
-                        return _sellSignalService.Evaluate(p, candidate);
+                        var candidate = new ScreeningCandidate(p.Symbol, history, minimumRequiredCandles);
+                        return _sellSignalService.Evaluate(p, candidate, sellRules);
                     }
                     catch (Exception ex)
                     {
@@ -133,18 +139,22 @@ namespace BKG.Trading.Applications.Facades
             return position.AveragePrice * (1 + targetPercentage / 100m);
         }
 
-        public async Task<IReadOnlyCollection<SellSignal>> GetEarlySellSignalsAsync(IReadOnlyCollection<Position> positions)
+        public async Task<IReadOnlyCollection<SellSignal>> GetEarlySellSignalsAsync(string accountId, IReadOnlyCollection<Position> positions)
         {
             ArgumentNullException.ThrowIfNull(positions);
 
+            var sellRules = _accountScreeningRules.GetSell(accountId);
+
+            int minimumRequiredCandles =
+                _accountScreeningRules.MinimumRequiredCandles;
             var signals = await Task.WhenAll(
                 positions.Select(async position =>
                 {
                     try
                     {
                         var history = await _marketDataProvider.GetHistoryAsync(position.Symbol.Value, 250);
-                        var candidate = new ScreeningCandidate(position.Symbol, history);
-                        return _sellSignalService.Evaluate(position, candidate);
+                        var candidate = new ScreeningCandidate(position.Symbol, history, minimumRequiredCandles);
+                        return _sellSignalService.Evaluate(position, candidate, sellRules);
                     }
                     catch (Exception ex)
                     {

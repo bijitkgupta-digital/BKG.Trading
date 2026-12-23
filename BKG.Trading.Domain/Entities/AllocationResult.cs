@@ -4,21 +4,19 @@ namespace BKG.Trading.Domain.Entities;
 
 public sealed class AllocationResult
 {
-    public StockSymbol Symbol { get; }
+    public AllocationCandidate Candidate { get; }
     public decimal AllocationAmount { get; }
-    public decimal CurrentPrice { get; }
-    public int Quantity => CurrentPrice <= 0 ? 0 : (int)Math.Floor(AllocationAmount / CurrentPrice);
-    public decimal ActualInvestment => Quantity * CurrentPrice;
+    public int Quantity => Candidate.CurrentPrice <= 0 ? 0 : (int)Math.Floor(AllocationAmount / Candidate.CurrentPrice);
+    public decimal ActualInvestment => Quantity * Candidate.CurrentPrice;
     public decimal UnusedAmount => AllocationAmount - ActualInvestment;
 
-    public AllocationResult(StockSymbol symbol, decimal allocationAmount, decimal currentPrice)
+    public AllocationResult(AllocationCandidate candidate, decimal allocationAmount)
     {
-        ArgumentNullException.ThrowIfNull(symbol);
+        ArgumentNullException.ThrowIfNull(candidate);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(allocationAmount);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(currentPrice);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(candidate.CurrentPrice);
 
-        Symbol = symbol;
+        Candidate = candidate;
         AllocationAmount = allocationAmount;
-        CurrentPrice = currentPrice;
     }
 }
