@@ -1,6 +1,4 @@
-﻿
-using BKG.Trading.Adapters.Authentication;
-using BKG.Trading.Applications.Contracts;
+﻿using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.ValueObjects;
 using KiteConnect;

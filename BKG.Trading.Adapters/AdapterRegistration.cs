@@ -1,10 +1,8 @@
 ﻿using BKG.Trading.Adapters.Authentication;
 using BKG.Trading.Applications.Contracts;
-using BKG.Trading.Applications.Facades;
 using KiteConnect;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace BKG.Trading.Adapters;
 

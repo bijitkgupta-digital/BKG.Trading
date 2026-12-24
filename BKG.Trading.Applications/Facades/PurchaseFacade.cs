@@ -1,5 +1,4 @@
-﻿using BKG.Trading.Applications.Configuration;
-using BKG.Trading.Applications.Contracts;
+﻿using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Domain.Entities;
 using BKG.Trading.Domain.Services;
 using BKG.Trading.Domain.ValueObjects;
@@ -9,9 +8,10 @@ namespace BKG.Trading.Applications.Facades;
 
 public class PurchaseFacade : IPurchaseFacade
 {
-    private const int HistoryCalendarDays = 400;
-    private const int MinimumHistoryCandles = 250;
-    private const int MaximumConcurrentHistoryRequests = 8;
+    private const int _historyCalendarDays = TradingConstants.HistoryCalendarDays;
+    private const int _maximumConcurrentHistoryRequests = TradingConstants.MaximumConcurrentHistoryRequests;
+    private const int _minimumRequiredCandles = TradingConstants.MinimumRequiredCandles;
+    private const decimal _minimumScoreThreshold = TradingConstants.Purchase.MinimumScoreThreshold;
 
     private readonly IBroker _broker;
     private readonly IMarketDataProvider _marketDataProvider;
@@ -19,7 +19,6 @@ public class PurchaseFacade : IPurchaseFacade
     private readonly ICandidateScoringService _candidateScoringService;
     private readonly ICapitalAllocationService _capitalAllocationService;
     private readonly IConfiguration _configuration;
-    private readonly AccountScreeningRules _accountScreeningRules;
 
     public PurchaseFacade(
         IBroker broker,
@@ -27,8 +26,7 @@ public class PurchaseFacade : IPurchaseFacade
         ICandidateSelectionService candidateSelectionService,
         ICandidateScoringService candidateScoringService,
         ICapitalAllocationService capitalAllocationService,
-        IConfiguration configuration,
-        AccountScreeningRules accountScreeningRules)
+        IConfiguration configuration)
     {
         _broker = broker ?? throw new ArgumentNullException(nameof(broker));
         _marketDataProvider = marketDataProvider ?? throw new ArgumentNullException(nameof(marketDataProvider));
@@ -36,18 +34,11 @@ public class PurchaseFacade : IPurchaseFacade
         _candidateScoringService = candidateScoringService ?? throw new ArgumentNullException(nameof(candidateScoringService));
         _capitalAllocationService = capitalAllocationService ?? throw new ArgumentNullException(nameof(capitalAllocationService));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _accountScreeningRules = accountScreeningRules ?? throw new ArgumentNullException(nameof(accountScreeningRules));
     }
 
     public async Task<IReadOnlyCollection<AllocationResult>> GetPurchasePlanAsync(string accountId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
-
-        var buyRules = _accountScreeningRules.GetBuy(accountId);
-
-        int minimumRequiredCandles = _accountScreeningRules.MinimumRequiredCandles;
-
-        decimal minimumScore = buyRules.MinimumPurchaseScore;
 
         Portfolio portfolio = await _broker.GetPortfolioAsync(accountId) ?? throw new InvalidOperationException("Portfolio not found.");
 
@@ -72,25 +63,19 @@ public class PurchaseFacade : IPurchaseFacade
         if (eligibleSymbols.Count == 0)
             return [];
 
-        if (minimumScore < 0m || minimumScore > 100m)
-            throw new InvalidOperationException("MinimumPurchaseScore must be between 0 and 100.");
-
-        using var gate = new SemaphoreSlim(MaximumConcurrentHistoryRequests);
+        using var gate = new SemaphoreSlim(_maximumConcurrentHistoryRequests);
         var evaluated = await Task.WhenAll(eligibleSymbols.Select(async symbol =>
         {
             await gate.WaitAsync();
             try
             {
-                var history = await _marketDataProvider.GetHistoryAsync(symbol.Value, HistoryCalendarDays);
-                if (history.Count < MinimumHistoryCandles)
+                var history = await _marketDataProvider.GetHistoryAsync(symbol.Value, _historyCalendarDays);
+                if (history.Count < _minimumRequiredCandles)
                     return null;
 
-                ScreeningCandidate candidate = new(symbol, history, minimumRequiredCandles);
-                decimal score = _candidateScoringService.CalculateScore(candidate, buyRules);
-                if (score < minimumScore || candidate.CurrentPrice <= 0m)
-                    return null;
-
-                return new AllocationCandidate(symbol, score, candidate.CurrentPrice);
+                ScreeningCandidate candidate = new(symbol, history, _minimumRequiredCandles);
+                candidate.Score = _candidateScoringService.CalculateScore(candidate);
+                return candidate;
             }
             catch (Exception)
             {
@@ -104,13 +89,21 @@ public class PurchaseFacade : IPurchaseFacade
             }
         }));
 
-        var candidates = evaluated.Where(x => x is not null).Select(x => x!).ToArray();
+        var selectedCandidates = evaluated
+            .OfType<ScreeningCandidate>()
+            .Where(candidate =>
+                candidate.CurrentPrice > 0m &&
+                candidate.CurrentPrice > candidate.Indicators.DMA20 &&
+                candidate.Indicators.DMA20 > candidate.Indicators.DMA50 &&
+                candidate.Indicators.RSI14 > TradingConstants.Purchase.MinimumEntryRSI &&
+                candidate.Score >= TradingConstants.Purchase.MinimumScoreThreshold)
+            .OrderByDescending(candidate => candidate.Score)
+            .ToArray();
 
-        if (candidates.Length == 0)
+        if (selectedCandidates.Length == 0)
             return [];
 
-        // Preserve the existing equal-split allocation policy.
-        return _capitalAllocationService.Allocate(portfolio, candidates, maximumPositionSize);
+        return _capitalAllocationService.Allocate(portfolio, selectedCandidates, maximumPositionSize);
     }
 
     public async Task ExecutePurchasePlanAsync(string accountId, IReadOnlyCollection<AllocationResult> allocations)

@@ -1,12 +1,10 @@
 ﻿using BKG.Trading.Adapters;
 using BKG.Trading.Applications;
-using BKG.Trading.Applications.Configuration;
 using BKG.Trading.Applications.Contracts;
 using BKG.Trading.Applications.Facades;
 using BKG.Trading.Desktop.Services;
 using BKG.Trading.Desktop.ViewModels;
 using BKG.Trading.Desktop.ViewModels.SwingTrading;
-using BKG.Trading.Desktop.Views;
 using KiteConnect;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,7 +64,7 @@ public partial class App : System.Windows.Application
             // ==========================================
 
             // Account-specific screening configuration
-            builder.Services.AddScreeningConfiguration();
+            //builder.Services.AddScreeningConfiguration();
 
             // Existing application facades
             builder.Services.AddAuthenticationFacade();
@@ -114,7 +112,6 @@ public partial class App : System.Windows.Application
             _ = _host.Services.GetRequiredService<IBroker>();
             _ = _host.Services.GetRequiredService<IAuthenticationFacade>();
             _ = _host.Services.GetRequiredService<IPortfolioFacade>();
-            _ = _host.Services.GetRequiredService<AccountScreeningRules>();
             _ = _host.Services.GetRequiredService<IPurchaseFacade>();
             _ = _host.Services.GetRequiredService<ISalesFacade>();
 

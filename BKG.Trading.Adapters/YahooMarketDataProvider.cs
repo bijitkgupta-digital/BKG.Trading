@@ -1,5 +1,4 @@
 using BKG.Trading.Applications.Contracts;
-using Domain = BKG.Trading.Domain;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 

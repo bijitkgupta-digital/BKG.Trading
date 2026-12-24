@@ -10,6 +10,7 @@ public sealed class ScreeningCandidate
     public bool IsReadyForScreening => Indicators is not null && TodayCandle is not null;
     public Candle TodayCandle { get; init; }
     public Candle PrevCandle { get; init; }
+    public decimal Score { get; set; }
 
     // Caller must provide SwingTrading:MinimumRequiredCandles from appsettings.
     public ScreeningCandidate(StockSymbol symbol, IReadOnlyCollection<Candle> historicalCandles, int minimumRequiredCandles)
@@ -26,19 +27,34 @@ public sealed class ScreeningCandidate
         PrevCandle = orderedCandles[^2];
         CurrentPrice = TodayCandle.Close;
         Indicators = BuildIndicators(orderedCandles);
+        ValidateIndicators(Indicators);
+    }
+
+    private void ValidateIndicators(Indicators indicators)
+    {
+        ArgumentNullException.ThrowIfNull(indicators);
+        var i = indicators;
+        var c = TodayCandle;
+        if (i.DMA20 <= 0m || i.DMA50 <= 0m || i.DMA100 <= 0m || i.DMA200 <= 0m ||
+            i.ATR14 <= 0m || i.RSI14 is < 0m or > 100m || i.PrevRSI14 is < 0m or > 100m ||
+            i.VolumeRatio <= 0m || c.Open <= 0m || c.Close <= 0m || c.Low <= 0m ||
+            c.High <= c.Low || c.High < c.Open || c.High < c.Close ||
+            c.Low > c.Open || c.Low > c.Close || PrevCandle.Close <= 0m)
+            throw new InvalidOperationException("Invalid indicators values.");
     }
 
     private static Indicators BuildIndicators(IReadOnlyList<Candle> candles)
     {
         int count = candles.Count;
-        decimal dma20 = CalculateSMA(candles, 20);
-        decimal dma50 = CalculateSMA(candles, 50);
-        decimal dma100 = CalculateSMA(candles, 100);
-        decimal dma200 = CalculateSMA(candles, 200);
-        var (ema10, prevEma10) = CalculateEmaWithPrevious(candles, 10);
+        decimal dma20 = CalculateSMA(candles, TradingConstants.DMA20Period);
+        decimal dma50 = CalculateSMA(candles, TradingConstants.DMA50Period);
+        decimal dma100 = CalculateSMA(candles, TradingConstants.DMA100Period);
+        decimal dma200 = CalculateSMA(candles, TradingConstants.DMA200Period);
+        var (ema10, prevEma10) = CalculateEmaWithPrevious(candles, TradingConstants.EMA10Period);
         decimal prevLow = candles[^2].Low;
-        var (rsi14, prevRsi14, rs) = CalculateWilderRSI(candles, 14);
-        decimal atr14 = CalculateWilderATR(candles, 14);
+        var (rsi14, prevRsi14, rs) = CalculateWilderRSI(candles, TradingConstants.RSI14Period);
+        decimal atr14 = CalculateWilderATR(candles, TradingConstants.ATR14Period);
+        var (superTrendDirection, previousSuperTrendDirection) = CalculateSuperTrend(candles, TradingConstants.SuperTrendATRPeriod, TradingConstants.SuperTrendMultiplier);
         decimal avgVolume10 = 0m;
         for (int i = count - 11; i < count - 1; i++) avgVolume10 += candles[i].Volume;
         avgVolume10 /= 10m;
@@ -58,8 +74,83 @@ public sealed class ScreeningCandidate
             EMA10 = Round4(ema10),
             PrevEMA10 = Round4(prevEma10),
             PrevLow = Round4(prevLow),
+            SuperTrendDirection = superTrendDirection,
+            PreviousSuperTrendDirection = previousSuperTrendDirection,
             CalculatedOnUtc = DateTime.UtcNow
         };
+    }
+
+    private static (int CurrentDirection, int PreviousDirection) CalculateSuperTrend(IReadOnlyList<Candle> candles, int atrPeriod, decimal multiplier)
+    {
+        ArgumentNullException.ThrowIfNull(candles);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(atrPeriod);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(multiplier, 0m);
+
+        if (candles.Count < atrPeriod + 2)
+            throw new ArgumentException("Insufficient candles to calculate SuperTrend.", nameof(candles));
+
+        // Calculate initial ATR using the first 'atrPeriod' true ranges.
+        decimal trSum = 0m;
+
+        for (int i = 1; i <= atrPeriod; i++)
+        {
+            Candle current = candles[i];
+            decimal previousClose = candles[i - 1].Close;
+
+            decimal tr = Math.Max(current.High - current.Low, Math.Max(Math.Abs(current.High - previousClose), Math.Abs(current.Low - previousClose)));
+            trSum += tr;
+        }
+
+        decimal atr = trSum / atrPeriod;
+        int startIndex = atrPeriod;
+        Candle first = candles[startIndex];
+
+        decimal midpoint = (first.High + first.Low) / 2m;
+
+        decimal finalUpperBand = midpoint + multiplier * atr;
+        decimal finalLowerBand = midpoint - multiplier * atr;
+
+        // Initialize as bearish until price confirms a bullish reversal.
+        int direction = -1;
+        int previousDirection = -1;
+
+        for (int i = startIndex + 1; i < candles.Count; i++)
+        {
+            Candle current = candles[i];
+            Candle previous = candles[i - 1];
+
+            decimal tr = Math.Max(current.High - current.Low, Math.Max(Math.Abs(current.High - previous.Close), Math.Abs(current.Low - previous.Close)));
+
+            // Wilder ATR smoothing.
+            atr = ((atr * (atrPeriod - 1)) + tr) / atrPeriod;
+
+            midpoint = (current.High + current.Low) / 2m;
+
+            decimal basicUpperBand = midpoint + multiplier * atr;
+            decimal basicLowerBand = midpoint - multiplier * atr;
+
+            decimal newUpperBand = basicUpperBand < finalUpperBand || previous.Close > finalUpperBand ? basicUpperBand : finalUpperBand;
+
+            decimal newLowerBand = basicLowerBand > finalLowerBand || previous.Close < finalLowerBand ? basicLowerBand : finalLowerBand;
+
+            previousDirection = direction;
+
+            if (direction == -1)
+            {
+                // Previous trend was bearish.
+                direction = current.Close > newUpperBand ? 1 : -1;
+            }
+            else
+            {
+                // Previous trend was bullish.
+                direction = current.Close < newLowerBand ? -1 : 1;
+            }
+
+            finalUpperBand = newUpperBand;
+            finalLowerBand = newLowerBand;
+        }
+
+        return (direction, previousDirection);
     }
 
     private static (decimal CurrentEma, decimal PreviousEma) CalculateEmaWithPrevious(IReadOnlyList<Candle> candles, int period)

@@ -16,4 +16,6 @@ public sealed record Indicators
     public decimal EMA10 { get; init; }
     public decimal PrevLow { get; init; }
     public decimal PrevEMA10 { get; init; }
+    public int SuperTrendDirection { get; init; }
+    public int PreviousSuperTrendDirection { get; init; }
 }

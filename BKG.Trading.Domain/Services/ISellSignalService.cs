@@ -4,5 +4,5 @@ namespace BKG.Trading.Domain.Services;
 
 public interface ISellSignalService
 {
-    SellSignal Evaluate(Position position, ScreeningCandidate candidate, SellScreeningOptions options);
+    SellSignal Evaluate(Position position, ScreeningCandidate candidate);
 }

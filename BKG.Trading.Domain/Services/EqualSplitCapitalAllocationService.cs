@@ -4,7 +4,7 @@ namespace BKG.Trading.Domain.Services;
 
 public sealed class EqualSplitCapitalAllocationService : ICapitalAllocationService
 {
-    public IReadOnlyCollection<AllocationResult> Allocate(Portfolio portfolio, IReadOnlyCollection<AllocationCandidate> candidates, decimal maximumPositionSize)
+    public IReadOnlyCollection<AllocationResult> Allocate(Portfolio portfolio, IReadOnlyCollection<ScreeningCandidate> candidates, decimal maximumPositionSize)
     {
         ArgumentNullException.ThrowIfNull(portfolio);
         ArgumentNullException.ThrowIfNull(candidates);

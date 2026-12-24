@@ -1,5 +1,4 @@
-﻿using BKG.Trading.Applications.Configuration;
-using BKG.Trading.Applications.Facades;
+﻿using BKG.Trading.Applications.Facades;
 using BKG.Trading.Domain.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -46,7 +45,7 @@ public static class FacadeRegistration
 
         services.AddTransient<
             ICandidateScoringService,
-            SwingTradingCandidateScoringService>();
+            PurchaseScoringService>();
 
         services.AddTransient<
             IPurchaseFacade,
@@ -67,20 +66,6 @@ public static class FacadeRegistration
         services.AddTransient<
             ISalesFacade,
             SalesFacade>();
-
-        return services;
-    }
-
-    // ==========================================
-    // NEW: ACCOUNT-SPECIFIC SCREENING RULES
-    // ==========================================
-
-    public static IServiceCollection AddScreeningConfiguration(
-        this IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-
-        services.AddSingleton<AccountScreeningRules>();
 
         return services;
     }
